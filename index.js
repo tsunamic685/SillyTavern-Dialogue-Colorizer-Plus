@@ -9,7 +9,8 @@ import { eventSource, event_types, saveSettingsDebounced } from "../../../../scr
 import { ExColor } from "./ExColor.js";
 import { CharacterType, STCharacter } from "./STCharacter.js";
 import { getImageVibrant, getValidSwatch } from "./color-utils.js";
-import { createColorSourceDropdown, createColorTextPickerCombo } from "./element-creators.js";
+import { createColorListEditor, createColorSourceDropdown, createColorTextPickerCombo } from "./element-creators.js";
+import { DEFAULT_AI_PROMPT, requestColorSuggestion } from "./ai-suggest.js";
 import { initializeSettings } from "./settings-utils.js";
 import {
     expEventSource,
@@ -72,6 +73,23 @@ export const GradientEndColorSource = {
 };
 
 /**
+ * Per-character gradient setting. "Default" isn't stored; it means "follow the global setting".
+ * 
+ * @typedef {ValueOf<typeof GradientMode>} GradientMode
+ * @readonly
+ */
+export const GradientMode = {
+    DEFAULT: "default",
+    OFF: "off",
+    TEXT: "text",
+    BUBBLES: "bubbles",
+    BOTH: "both",
+};
+
+const MIN_GRADIENT_COLORS = 2;
+const MAX_GRADIENT_COLORS = 6;
+
+/**
  * @typedef {ReturnType<typeof createDefaultCharColorSettings>} CharColorSettings
  */
 function createDefaultCharColorSettings() {
@@ -80,8 +98,10 @@ function createDefaultCharColorSettings() {
         staticColor: DEFAULT_STATIC_DIALOGUE_COLOR_HEX,
         /** @type {Record<string, string>} avatar file name -> hex */
         colorOverrides: {},
-        /** @type {Record<string, string>} avatar file name -> hex (gradient end color) */
-        secondaryColorOverrides: {},
+        /** @type {Record<string, string[]>} avatar file name -> hex list (gradient colors after the dialogue color) */
+        gradientColorOverrides: {},
+        /** @type {Record<string, GradientMode>} avatar file name -> gradient mode */
+        gradientModeOverrides: {},
     };
 }
 
@@ -105,9 +125,18 @@ const defaultExtSettings = {
         angle: 90,
         /** @type {GradientEndColorSource} */
         endColorSource: GradientEndColorSource.HUE_SHIFT,
-        /** Hue rotation in degrees used by {@link GradientEndColorSource.HUE_SHIFT}. */
+        /** Hue rotation in degrees between each color, used by {@link GradientEndColorSource.HUE_SHIFT}. */
         hueShift: 40,
-        staticEndColor: DEFAULT_GRADIENT_END_COLOR_HEX,
+        /** Total colors in automatic gradients (hue shift / avatar), including the dialogue color. */
+        stopCount: 2,
+        /** Colors after the dialogue color, used by {@link GradientEndColorSource.STATIC_COLOR}. */
+        staticEndColors: [DEFAULT_GRADIENT_END_COLOR_HEX],
+    },
+    ai: {
+        /** Custom prompt template; empty means use {@link DEFAULT_AI_PROMPT}. */
+        prompt: "",
+        /** Max tokens for the AI's reply. */
+        responseLength: 300,
     },
 };
 
@@ -135,9 +164,34 @@ function normalizeSettings() {
     const gradient = extSettings.gradient;
     gradient.angle = clamp(Number(gradient.angle), 0, 360, defaultExtSettings.gradient.angle);
     gradient.hueShift = clamp(Number(gradient.hueShift), -180, 180, defaultExtSettings.gradient.hueShift);
+    gradient.stopCount = Math.round(clamp(Number(gradient.stopCount), MIN_GRADIENT_COLORS, MAX_GRADIENT_COLORS, defaultExtSettings.gradient.stopCount));
     if (!Object.values(GradientEndColorSource).includes(gradient.endColorSource)) {
         gradient.endColorSource = GradientEndColorSource.HUE_SHIFT;
     }
+
+    // Migrate the single end color settings from the 1.2.0 development version to color lists.
+    if (typeof gradient.staticEndColor === "string") {
+        if (ExColor.isValidHexString(gradient.staticEndColor)) {
+            gradient.staticEndColors = [gradient.staticEndColor];
+        }
+        delete gradient.staticEndColor;
+    }
+    if (!Array.isArray(gradient.staticEndColors) || gradient.staticEndColors.length === 0) {
+        gradient.staticEndColors = [DEFAULT_GRADIENT_END_COLOR_HEX];
+    }
+    for (const colorSettings of [extSettings.charColorSettings, extSettings.personaColorSettings]) {
+        const oldOverrides = colorSettings.secondaryColorOverrides;
+        if (oldOverrides) {
+            for (const [avatarName, hex] of Object.entries(oldOverrides)) {
+                if (ExColor.isValidHexString(hex) && !colorSettings.gradientColorOverrides[avatarName]) {
+                    colorSettings.gradientColorOverrides[avatarName] = [hex];
+                }
+            }
+            delete colorSettings.secondaryColorOverrides;
+        }
+    }
+
+    extSettings.ai.responseLength = Math.round(clamp(Number(extSettings.ai.responseLength), 50, 2000, defaultExtSettings.ai.responseLength));
 }
 
 /**
@@ -226,7 +280,7 @@ function tryColorFromHex(hex) {
 /**
  * @typedef {object} AvatarPalette
  * @property {ExColor} primary
- * @property {ExColor?} secondary
+ * @property {ExColor[]} secondaries Other distinct colors from the avatar, most suitable first.
  */
 
 /** @type {Map<string, Promise<AvatarPalette>>} */
@@ -261,8 +315,9 @@ async function computeAvatarPalette(stChar) {
         const primaryRgb = primarySwatch ? makeBetterContrast(primarySwatch.getRgb()) : DEFAULT_STATIC_DIALOGUE_COLOR_RGB;
         const primary = ExColor.fromRgb(primaryRgb);
 
-        /** @type {ExColor?} */
-        let secondary = null;
+        /** @type {ExColor[]} */
+        const secondaries = [];
+        const seenHexes = new Set([primary.toHex()]);
         /** @type {(keyof VibrantSwatches)[]} */
         const secondaryKeys = ["LightVibrant", "DarkVibrant", "Muted", "LightMuted", "DarkMuted", "Vibrant"];
         for (const key of secondaryKeys) {
@@ -271,19 +326,19 @@ async function computeAvatarPalette(stChar) {
                 continue;
             }
             const candidate = ExColor.fromRgb(makeBetterContrast(swatch.getRgb()));
-            if (candidate.toHex() !== primary.toHex()) {
-                secondary = candidate;
-                break;
+            if (!seenHexes.has(candidate.toHex())) {
+                seenHexes.add(candidate.toHex());
+                secondaries.push(candidate);
             }
         }
 
-        return { primary, secondary };
+        return { primary, secondaries };
     }
     catch (error) {
         // Don't cache failures (e.g. avatar not loaded yet); try again on the next update.
         avatarPaletteCache.delete(stChar.uid);
         console.warn(`[XDC] Couldn't extract colors from the avatar of '${stChar.uid}', using the default color.`, error);
-        return { primary: ExColor.fromRgb(DEFAULT_STATIC_DIALOGUE_COLOR_RGB), secondary: null };
+        return { primary: ExColor.fromRgb(DEFAULT_STATIC_DIALOGUE_COLOR_RGB), secondaries: [] };
     }
 }
 
@@ -312,69 +367,106 @@ async function getCharacterDialogueColor(stChar) {
 }
 
 /**
- * Gets the second color used for the end of gradients.
- *
- * @param {STCharacter} stChar
- * @param {ExColor} dialogueColor
- * @returns {Promise<ExColor>}
+ * Gets the gradient colors that follow the dialogue color. Always returns at least one color.
+ * 
+ * @param {STCharacter} stChar 
+ * @param {ExColor} dialogueColor 
+ * @returns {Promise<ExColor[]>}
  */
-async function getCharacterGradientEndColor(stChar, dialogueColor) {
+async function getCharacterGradientEndColors(stChar, dialogueColor) {
     const colorSettings = getSettingsForChar(stChar);
-    const overrideColor = tryColorFromHex(colorSettings.secondaryColorOverrides?.[stChar.avatarName]);
-    if (overrideColor) {
-        return overrideColor;
+    const overrideColors = (colorSettings.gradientColorOverrides?.[stChar.avatarName] ?? [])
+        .map(tryColorFromHex)
+        .filter(Boolean);
+    if (overrideColors.length > 0) {
+        return overrideColors;
     }
 
     const gradient = extSettings.gradient;
+    const autoColorCount = gradient.stopCount - 1;
     switch (gradient.endColorSource) {
         case GradientEndColorSource.STATIC_COLOR: {
-            const staticColor = tryColorFromHex(gradient.staticEndColor);
-            if (staticColor) {
-                return staticColor;
+            const staticColors = gradient.staticEndColors.map(tryColorFromHex).filter(Boolean);
+            if (staticColors.length > 0) {
+                return staticColors;
             }
             break;
         }
         case GradientEndColorSource.AVATAR_SECONDARY: {
             if (stChar.type !== CharacterType.SYSTEM) {
                 const palette = await getAvatarPalette(stChar);
-                if (palette.secondary) {
-                    return palette.secondary;
+                if (palette.secondaries.length > 0) {
+                    return palette.secondaries.slice(0, autoColorCount);
                 }
             }
             break;
         }
     }
 
-    return shiftHue(dialogueColor, gradient.hueShift);
+    return Array.from({ length: autoColorCount }, (_, i) => shiftHue(dialogueColor, gradient.hueShift * (i + 1)));
+}
+
+/**
+ * Gets where gradients apply for a character, taking its per-character override into account.
+ * 
+ * @param {STCharacter} stChar 
+ * @returns {{ text: boolean, bubbles: boolean }}
+ */
+function getCharacterGradientTargets(stChar) {
+    const mode = getSettingsForChar(stChar).gradientModeOverrides?.[stChar.avatarName];
+    switch (mode) {
+        case GradientMode.OFF:
+            return { text: false, bubbles: false };
+        case GradientMode.TEXT:
+            return { text: true, bubbles: false };
+        case GradientMode.BUBBLES:
+            return { text: false, bubbles: true };
+        case GradientMode.BOTH:
+            return { text: true, bubbles: true };
+        default:
+            return { text: !!extSettings.gradient.textEnabled, bubbles: !!extSettings.gradient.bubblesEnabled };
+    }
 }
 
 /**
  * @typedef {object} CharacterColors
- * @property {ExColor} dialogue
- * @property {ExColor} dialogueEnd
- * @property {ExColor} bubble
- * @property {ExColor} bubbleEnd
+ * @property {ExColor[]} dialogue The dialogue color followed by the gradient colors.
+ * @property {ExColor[]} bubble The same colors at the chat bubble lightness.
+ * @property {{ text: boolean, bubbles: boolean }} gradientTargets Where gradients apply.
  */
 
 /**
- *
- * @param {STCharacter} stChar
+ * 
+ * @param {STCharacter} stChar 
  * @returns {Promise<CharacterColors?>}
  */
 async function getCharacterColors(stChar) {
-    const dialogue = await getCharacterDialogueColor(stChar);
-    if (!dialogue) {
+    const dialogueColor = await getCharacterDialogueColor(stChar);
+    if (!dialogueColor) {
         return null;
     }
 
-    const dialogueEnd = await getCharacterGradientEndColor(stChar, dialogue);
+    const dialogue = [dialogueColor, ...await getCharacterGradientEndColors(stChar, dialogueColor)];
     const lightness = extSettings.chatBubbleLightness;
     return {
         dialogue,
-        dialogueEnd,
-        bubble: withLightness(dialogue, lightness),
-        bubbleEnd: withLightness(dialogueEnd, lightness),
+        bubble: dialogue.map(color => withLightness(color, lightness)),
+        gradientTargets: getCharacterGradientTargets(stChar),
     };
+}
+
+/**
+ * @param {ExColor[]} colors 
+ * @param {boolean=} loop Repeat the first color at the end, so a panning animation loops smoothly.
+ * @param {number=} angle Defaults to the global gradient angle.
+ * @returns {string} A CSS `linear-gradient()`.
+ */
+function toCssGradient(colors, loop = false, angle = extSettings.gradient.angle) {
+    const stops = colors.map(color => `#${color.toHex()}`);
+    if (loop) {
+        stops.push(stops[0]);
+    }
+    return `linear-gradient(${angle}deg, ${stops.join(", ")})`;
 }
 
 //#endregion Color calculation
@@ -403,16 +495,21 @@ async function getCharStyleString(stChar) {
     const mesSelector = `.mes[xdc-author_uid="${CSS.escape(stChar.uid)}"]`;
     const targets = extSettings.colorizeTargets;
     const gradient = extSettings.gradient;
-    const angle = `${gradient.angle}deg`;
+    const { gradientTargets } = colors;
+
+    const colorVariables = colors.dialogue
+        .map((color, i) => `--character-color${i === 0 ? "" : `-${i + 1}`}: #${color.toHex()};`)
+        .join("\n");
+    const bubbleColorVariables = colors.bubble
+        .map((color, i) => `--character-bubble-color${i === 0 ? "" : `-${i + 1}`}: #${color.toHex()};`)
+        .join("\n");
 
     let styleHtml = `
         ${mesSelector} {
-            --character-color: #${colors.dialogue.toHex()};
-            --character-color-2: #${colors.dialogueEnd.toHex()};
-            --character-bubble-color: #${colors.bubble.toHex()};
-            --character-bubble-color-2: #${colors.bubbleEnd.toHex()};
-            --character-gradient: linear-gradient(${angle}, var(--character-color), var(--character-color-2));
-            --character-bubble-gradient: linear-gradient(${angle}, var(--character-bubble-color), var(--character-bubble-color-2));
+            ${colorVariables}
+            ${bubbleColorVariables}
+            --character-gradient: ${toCssGradient(colors.dialogue)};
+            --character-bubble-gradient: ${toCssGradient(colors.bubble)};
         }
     `;
 
@@ -433,10 +530,9 @@ async function getCharStyleString(stChar) {
             }
         `;
 
-        if (gradient.textEnabled) {
-            // The extra stop back to the start color makes the panning animation loop smoothly.
+        if (gradientTargets.text) {
             const textGradient = gradient.animate
-                ? `linear-gradient(${angle}, var(--character-color), var(--character-color-2), var(--character-color))`
+                ? toCssGradient(colors.dialogue, true)
                 : "var(--character-gradient)";
             const descendantSelector = textSelectors.map(sel => `${sel} *`).join(",\n");
 
@@ -473,7 +569,7 @@ async function getCharStyleString(stChar) {
             .bubblechat ${mesSelector} {
                 background-color: var(--character-bubble-color) !important;
                 border-color: var(--character-bubble-color) !important;
-                ${gradient.bubblesEnabled ? "background-image: var(--character-bubble-gradient) !important;" : ""}
+                ${gradientTargets.bubbles ? "background-image: var(--character-bubble-gradient) !important;" : ""}
             }
         `;
     }
@@ -595,45 +691,39 @@ function debounce(fn, delay) {
 async function onCharacterSettingsUpdated() {
     saveSettingsDebounced();
     await updateCharactersStyleSheet();
+    charOverridesPanel?.updatePreview();
 }
 
 async function onPersonaSettingsUpdated() {
     saveSettingsDebounced();
     await updatePersonasStyleSheet();
+    personaOverridesPanel?.updatePreview();
 }
 
 async function onAnySettingsUpdated() {
     saveSettingsDebounced();
     await Promise.all([updateCharactersStyleSheet(), updatePersonasStyleSheet()]);
+    charOverridesPanel?.updatePreview();
+    personaOverridesPanel?.updatePreview();
 }
 
 const updatePersonasStyleSheetDebounced = debounce(() => updatePersonasStyleSheet(), 250);
 const updateCharactersStyleSheetDebounced = debounce(() => updateCharactersStyleSheet(), 250);
 
 /**
- *
- * @param {STCharacter?} char
+ * 
+ * @param {STCharacter?} char 
  */
 function onCharacterChanged(char) {
-    if (!char) {
-        return;
-    }
-    const colorSettings = extSettings.charColorSettings;
-    setInputColorPickerComboValue(document.getElementById("xdc-char_color_override"), colorSettings.colorOverrides[char.avatarName]);
-    setInputColorPickerComboValue(document.getElementById("xdc-char_secondary_color_override"), colorSettings.secondaryColorOverrides[char.avatarName]);
+    charOverridesPanel?.refresh(char);
 }
 
 /**
- *
- * @param {STCharacter?} persona
+ * 
+ * @param {STCharacter?} persona 
  */
 function onPersonaChanged(persona) {
-    if (!persona) {
-        return;
-    }
-    const colorSettings = extSettings.personaColorSettings;
-    setInputColorPickerComboValue(document.getElementById("xdc-persona_color_override"), colorSettings.colorOverrides[persona.avatarName]);
-    setInputColorPickerComboValue(document.getElementById("xdc-persona_secondary_color_override"), colorSettings.secondaryColorOverrides[persona.avatarName]);
+    personaOverridesPanel?.refresh(persona);
 }
 
 //#endregion Event Handlers
@@ -732,10 +822,12 @@ function initializeSettingsUI() {
     const elemEndColorSource = /** @type {HTMLSelectElement} */ (elemExtensionSettings.querySelector("#xdc-gradient_end_color_source"));
     const elemHueShiftRow = elemExtensionSettings.querySelector("#xdc-gradient_hue_shift_row");
     const elemStaticEndColorRow = elemExtensionSettings.querySelector("#xdc-gradient_static_end_color_row");
+    const elemStopCountRow = elemExtensionSettings.querySelector("#xdc-gradient_stop_count_row");
     const updateEndColorRowsVisibility = () => {
         const source = gradient.endColorSource;
         // Hue shift is also the fallback when an avatar has no distinct secondary color.
         elemHueShiftRow.classList.toggle("displayNone", source === GradientEndColorSource.STATIC_COLOR);
+        elemStopCountRow.classList.toggle("displayNone", source === GradientEndColorSource.STATIC_COLOR);
         elemStaticEndColorRow.classList.toggle("displayNone", source !== GradientEndColorSource.STATIC_COLOR);
     };
     elemEndColorSource.value = gradient.endColorSource;
@@ -746,16 +838,43 @@ function initializeSettingsUI() {
     });
     updateEndColorRowsVisibility();
 
-    const staticEndColorPickerCombo = createColorTextPickerCombo(
-        (textboxValue) => getTextValidHexOrDefault(textboxValue, null),
-        (colorValue) => {
-            gradient.staticEndColor = colorValue;
-            onAnySettingsUpdated();
-        }
+    bindRangeSetting(
+        /** @type {HTMLInputElement} */ (elemExtensionSettings.querySelector("#xdc-gradient_stop_count")),
+        /** @type {HTMLElement} */ (elemExtensionSettings.querySelector("#xdc-gradient_stop_count_value")),
+        () => gradient.stopCount,
+        (value) => gradient.stopCount = value,
+        (value) => String(value)
     );
-    staticEndColorPickerCombo.querySelector('input[type="text"]').id = "xdc-gradient_static_end_color";
-    elemExtensionSettings.querySelector("#xdc-gradient_static_end_color_slot").replaceWith(staticEndColorPickerCombo);
-    setInputColorPickerComboValue(staticEndColorPickerCombo, gradient.staticEndColor);
+
+    const staticEndColorsEditor = createColorListEditor({
+        id: "xdc-gradient_static_end_colors",
+        minColors: 1,
+        maxColors: MAX_GRADIENT_COLORS - 1,
+        onChange: (colors) => {
+            gradient.staticEndColors = colors;
+            onAnySettingsUpdated();
+        },
+    });
+    elemExtensionSettings.querySelector("#xdc-gradient_static_end_colors_slot").replaceWith(staticEndColorsEditor.element);
+    staticEndColorsEditor.setColors(gradient.staticEndColors);
+
+    // AI suggestions
+    const elemAiPrompt = /** @type {HTMLTextAreaElement} */ (elemExtensionSettings.querySelector("#xdc-ai_prompt"));
+    elemAiPrompt.value = extSettings.ai.prompt || DEFAULT_AI_PROMPT;
+    elemAiPrompt.addEventListener('change', () => {
+        const value = elemAiPrompt.value.trim();
+        // Store "" for the default so future improvements to the default prompt still reach users who never edited it.
+        extSettings.ai.prompt = (value === DEFAULT_AI_PROMPT.trim() || value === "") ? "" : elemAiPrompt.value;
+        if (value === "") {
+            elemAiPrompt.value = DEFAULT_AI_PROMPT;
+        }
+        saveSettingsDebounced();
+    });
+    elemExtensionSettings.querySelector("#xdc-ai_prompt_restore").addEventListener('click', () => {
+        extSettings.ai.prompt = "";
+        elemAiPrompt.value = DEFAULT_AI_PROMPT;
+        saveSettingsDebounced();
+    });
 
     // Per character type
     initializeCharTypeSettingsUI(
@@ -813,93 +932,339 @@ function initializeSettingsUI() {
     }
 }
 
+/** @type {CharOverridesPanel?} */
+let charOverridesPanel = null;
+/** @type {CharOverridesPanel?} */
+let personaOverridesPanel = null;
+
 function initializeCharSpecificUI() {
     // Character
-    const elemCharColorOverrides = createColorOverridesElem("xdc-char", getCharacterBeingEdited);
+    charOverridesPanel = createCharOverridesPanel("xdc-char", getCharacterBeingEdited);
 
     const elemCharCardForm = document.getElementById("form_create");
     const elemAvatarNameBlock = elemCharCardForm.querySelector("div#avatar-and-name-block");
-    elemAvatarNameBlock.insertAdjacentElement("afterend", elemCharColorOverrides);
+    elemAvatarNameBlock.insertAdjacentElement("afterend", charOverridesPanel.element);
 
     // Persona
-    const elemPersonaColorOverrides = createColorOverridesElem("xdc-persona", getCurrentPersona);
-    elemPersonaColorOverrides.querySelector("hr.sysHR")?.remove(); // eh
+    personaOverridesPanel = createCharOverridesPanel("xdc-persona", getCurrentPersona);
+    personaOverridesPanel.element.querySelector("hr.sysHR")?.remove(); // eh
 
     const elemPersonaDescription = document.getElementById("persona_description");
     const elemDescParent = elemPersonaDescription.parentElement;
-    elemDescParent.insertAdjacentElement("afterbegin", elemPersonaColorOverrides);
+    elemDescParent.insertAdjacentElement("afterbegin", personaOverridesPanel.element);
+}
+
+/**
+ * @param {string} message 
+ * @param {"error" | "warning" | "success" | "info"} type 
+ */
+function notify(message, type) {
+    if (typeof toastr !== "undefined") {
+        toastr[type](message, "Dialogue Colorizer");
+    }
+    else {
+        console.log(`[XDC] ${message}`);
+    }
+}
+
+/**
+ * @typedef {object} CharOverridesPanel
+ * @property {HTMLElement} element
+ * @property {(stChar: STCharacter?) => void} refresh Show the given character's settings (call when the selection changes).
+ * @property {() => Promise<void>} updatePreview Redraw the preview for the selected character.
+ */
+
+/**
+ * Creates the collapsible "Dialogue Colors" panel shown on the character card and in the persona panel.
+ * 
+ * @param {string} idPrefix 
+ * @param {() => STCharacter?} stCharGetter Gets the character/persona currently shown in that panel.
+ * @returns {CharOverridesPanel}
+ */
+function createCharOverridesPanel(idPrefix, stCharGetter) {
+    const hr = document.createElement('hr');
+    hr.className = "sysHR";
+
+    const details = document.createElement('details');
+    details.className = "dc-char-overrides";
+
+    const summary = document.createElement('summary');
+    summary.title = "Dialogue colors for this character. These override the global Dialogue Colorizer settings.";
+    const summaryLabel = document.createElement('span');
+    summaryLabel.textContent = "Dialogue Colors";
+    const previewText = document.createElement('span');
+    previewText.className = "dc-preview-text";
+    previewText.textContent = "\u201CSample dialogue.\u201D";
+    summary.append(summaryLabel, previewText);
+
+    const gradientBar = document.createElement('div');
+    gradientBar.className = "dc-gradient-bar";
+    gradientBar.title = "All colors used for this character.";
+
+    // Dialogue color
+    const dialogueColorCombo = createColorTextPickerCombo(
+        (textboxValue) => getTextValidHexOrDefault(textboxValue, ""),
+        (colorValue) => updateSelectedCharSettings((colorSettings, avatarName) => {
+            if (colorValue.length > 0)
+                colorSettings.colorOverrides[avatarName] = colorValue;
+            else
+                delete colorSettings.colorOverrides[avatarName];
+        })
+    );
+    const dialogueColorInput = dialogueColorCombo.querySelector('input[type="text"]');
+    dialogueColorInput.id = `${idPrefix}_color_override_input`;
+    dialogueColorInput.setAttribute("placeholder", "Default");
+    const dialogueColorRow = createLabeledRow(
+        `${idPrefix}_color_override`,
+        dialogueColorInput.id,
+        "Dialogue Color",
+        "The color to use for this character's dialogue (quoted text). Overrides the global setting. Clear it to use the default.",
+        dialogueColorCombo
+    );
+
+    // Gradient mode
+    const gradientModeSelect = document.createElement('select');
+    gradientModeSelect.id = `${idPrefix}_gradient_mode`;
+    for (const [value, text] of [
+        [GradientMode.DEFAULT, "Default (global setting)"],
+        [GradientMode.OFF, "Off"],
+        [GradientMode.TEXT, "Text"],
+        [GradientMode.BUBBLES, "Chat Bubbles"],
+        [GradientMode.BOTH, "Text & Chat Bubbles"],
+    ]) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = text;
+        gradientModeSelect.appendChild(option);
+    }
+    gradientModeSelect.addEventListener('change', () => updateSelectedCharSettings((colorSettings, avatarName) => {
+        if (gradientModeSelect.value === GradientMode.DEFAULT)
+            delete colorSettings.gradientModeOverrides[avatarName];
+        else
+            colorSettings.gradientModeOverrides[avatarName] = gradientModeSelect.value;
+    }));
+    const gradientModeRow = createLabeledRow(
+        `${idPrefix}_gradient_mode_row`,
+        gradientModeSelect.id,
+        "Gradient",
+        "Where to use a gradient for this character. 'Default' follows the global Gradients settings.",
+        gradientModeSelect
+    );
+
+    // Gradient colors
+    const gradientColorsEditor = createColorListEditor({
+        id: `${idPrefix}_gradient_colors`,
+        maxColors: MAX_GRADIENT_COLORS - 1,
+        emptyText: "Using the global gradient colors.",
+        onChange: (colors) => updateSelectedCharSettings((colorSettings, avatarName) => {
+            if (colors.length > 0)
+                colorSettings.gradientColorOverrides[avatarName] = colors;
+            else
+                delete colorSettings.gradientColorOverrides[avatarName];
+        }),
+    });
+    const gradientColorsRow = createLabeledRow(
+        `${idPrefix}_gradient_colors_row`,
+        null,
+        "Gradient Colors",
+        "The colors the dialogue color blends into, in order. Leave empty to use the global gradient settings.",
+        gradientColorsEditor.element
+    );
+
+    // AI suggestions
+    const aiButton = document.createElement('div');
+    aiButton.id = `${idPrefix}_ai_suggest`;
+    aiButton.className = "menu_button menu_button_icon";
+    aiButton.title = "Ask your connected AI to suggest colors based on this character's description. Nothing changes until you press Apply.";
+    const aiButtonIdleHtml = `<i class="fa-solid fa-wand-magic-sparkles"></i><span>Suggest with AI</span>`;
+    aiButton.innerHTML = aiButtonIdleHtml;
+    const aiResult = document.createElement('div');
+    aiResult.id = `${idPrefix}_ai_result`;
+    aiResult.className = "dc-ai-result displayNone";
+    aiButton.addEventListener('click', () => suggestWithAi());
+
+    const aiRow = document.createElement('div');
+    aiRow.className = "dc-flex-container";
+    aiRow.append(aiButton, aiResult);
+
+    const content = document.createElement('div');
+    content.className = "dc-flex-container dc-char-overrides-content";
+    content.append(gradientBar, dialogueColorRow, gradientModeRow, gradientColorsRow, aiRow);
+    details.append(summary, content);
+
+    const wrapper = document.createElement('div');
+    wrapper.id = `${idPrefix}_color_overrides`;
+    wrapper.className = "dc-flex-container";
+    wrapper.append(hr, details);
+
+    let previewVersion = 0;
+    let aiBusy = false;
 
     /**
-     * @param {string} idPrefix
-     * @param {() => STCharacter?} stCharGetter
+     * @param {(colorSettings: CharColorSettings, avatarName: string) => void} update 
+     * @param {STCharacter?=} stChar Defaults to the character currently shown in the panel.
      */
-    function createColorOverridesElem(idPrefix, stCharGetter) {
-        const hr = document.createElement('hr');
-        hr.className = "sysHR";
-
-        const wrapper = document.createElement('div');
-        wrapper.id = `${idPrefix}_color_overrides`;
-        wrapper.className = "dc-flex-container";
-        wrapper.appendChild(hr);
-        wrapper.appendChild(createColorOverrideElem(
-            `${idPrefix}_color_override`,
-            "colorOverrides",
-            "Dialogue Color",
-            "The color to use for this character's dialogue (quoted text). Overrides the global setting."
-        ));
-        wrapper.appendChild(createColorOverrideElem(
-            `${idPrefix}_secondary_color_override`,
-            "secondaryColorOverrides",
-            "Gradient End Color",
-            "The second color to use for this character's gradients. Overrides the global gradient end color. Only used when gradients are enabled."
-        ));
-        return wrapper;
-
-        /**
-         * @param {string} id
-         * @param {"colorOverrides" | "secondaryColorOverrides"} overridesKey
-         * @param {string} labelText
-         * @param {string} description
-         */
-        function createColorOverrideElem(id, overridesKey, labelText, description) {
-            const inputColorPickerCombo = createColorTextPickerCombo(
-                (textboxValue) => getTextValidHexOrDefault(textboxValue, ""),
-                (colorValue) => {
-                    const stChar = stCharGetter();
-                    if (!stChar) {
-                        console.warn("[XDC] No character/persona selected; color override not saved.");
-                        return;
-                    }
-
-                    const overrides = getSettingsForChar(stChar)[overridesKey];
-                    if (colorValue.length > 0)
-                        overrides[stChar.avatarName] = colorValue;
-                    else
-                        delete overrides[stChar.avatarName];
-
-                    if (stChar.type === CharacterType.PERSONA) {
-                        onPersonaSettingsUpdated();
-                    }
-                    else {
-                        onCharacterSettingsUpdated();
-                    }
-                }
-            );
-            const textInput = inputColorPickerCombo.querySelector('input[type="text"]');
-            textInput.id = `${id}_input`;
-            textInput.setAttribute("placeholder", "Default");
-
-            const label = document.createElement('label');
-            label.htmlFor = textInput.id;
-            label.title = description;
-            label.innerHTML = `${labelText}<span class="margin5 fa-solid fa-circle-info opacity50p"></span>`;
-
-            const row = document.createElement('div');
-            row.id = id;
-            row.appendChild(label);
-            row.appendChild(inputColorPickerCombo);
-            return row;
+    function updateSelectedCharSettings(update, stChar = stCharGetter()) {
+        if (!stChar) {
+            notify("No character or persona is selected, so the color wasn't saved.", "warning");
+            return;
         }
+
+        update(getSettingsForChar(stChar), stChar.avatarName);
+        if (stChar.type === CharacterType.PERSONA) {
+            onPersonaSettingsUpdated();
+        }
+        else {
+            onCharacterSettingsUpdated();
+        }
+    }
+
+    /** @param {STCharacter?} stChar */
+    function refresh(stChar) {
+        aiResult.replaceChildren();
+        aiResult.classList.add("displayNone");
+
+        const colorSettings = stChar ? getSettingsForChar(stChar) : null;
+        const avatarName = stChar?.avatarName;
+        setInputColorPickerComboValue(dialogueColorCombo, colorSettings?.colorOverrides[avatarName]);
+        gradientModeSelect.value = colorSettings?.gradientModeOverrides[avatarName] ?? GradientMode.DEFAULT;
+        gradientColorsEditor.setColors(colorSettings?.gradientColorOverrides[avatarName]);
+        updatePreview();
+    }
+
+    async function updatePreview() {
+        const version = ++previewVersion;
+        const stChar = stCharGetter();
+        /** @type {CharacterColors?} */
+        let colors = null;
+        try {
+            colors = stChar ? await getCharacterColors(stChar) : null;
+        }
+        catch (error) {
+            console.warn("[XDC] Couldn't update color preview.", error);
+        }
+        if (version !== previewVersion) {
+            return;
+        }
+
+        previewText.classList.toggle("dc-preview-gradient", !!colors?.gradientTargets.text);
+        previewText.style.color = colors ? `#${colors.dialogue[0].toHex()}` : "";
+        previewText.style.backgroundImage = colors?.gradientTargets.text ? toCssGradient(colors.dialogue) : "";
+        gradientBar.style.backgroundImage = colors ? toCssGradient(colors.dialogue, false, 90) : "";
+        gradientBar.classList.toggle("displayNone", !colors);
+    }
+
+    async function suggestWithAi() {
+        const stChar = stCharGetter();
+        if (!stChar) {
+            notify("Select a character or persona first.", "warning");
+            return;
+        }
+        if (aiBusy) {
+            return;
+        }
+
+        aiBusy = true;
+        aiButton.classList.add("disabled");
+        aiButton.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span>Asking AI…</span>`;
+        try {
+            const suggestion = await requestColorSuggestion(stChar, {
+                promptTemplate: extSettings.ai.prompt || DEFAULT_AI_PROMPT,
+                gradientCount: extSettings.gradient.stopCount - 1,
+                responseLength: extSettings.ai.responseLength,
+            });
+            // The user may have switched characters while waiting; only show it if it's still relevant.
+            if (stCharGetter()?.uid === stChar.uid) {
+                showSuggestion(stChar, suggestion);
+            }
+        }
+        catch (error) {
+            console.error("[XDC] AI color suggestion failed.", error);
+            notify(`Couldn't get a color suggestion: ${error?.message ?? error}`, "error");
+        }
+        finally {
+            aiBusy = false;
+            aiButton.classList.remove("disabled");
+            aiButton.innerHTML = aiButtonIdleHtml;
+        }
+    }
+
+    /**
+     * @param {STCharacter} stChar 
+     * @param {import("./ai-suggest.js").ColorSuggestion} suggestion 
+     */
+    function showSuggestion(stChar, suggestion) {
+        const allColors = [suggestion.dialogue, ...suggestion.gradient];
+
+        const swatches = document.createElement('div');
+        swatches.className = "dc-swatches";
+        for (const hex of allColors) {
+            const swatch = document.createElement('span');
+            swatch.className = "dc-swatch";
+            swatch.style.backgroundColor = hex;
+            swatch.title = hex;
+            swatches.appendChild(swatch);
+        }
+        const hexList = document.createElement('code');
+        hexList.textContent = allColors.join(" → ");
+        swatches.appendChild(hexList);
+
+        const reason = document.createElement('small');
+        reason.className = "dc-small-desc";
+        reason.textContent = suggestion.reason;
+
+        const applyButton = document.createElement('div');
+        applyButton.className = "menu_button menu_button_icon";
+        applyButton.title = "Use these colors as this character's Dialogue Color and Gradient Colors.";
+        applyButton.innerHTML = `<i class="fa-solid fa-check"></i><span>Apply</span>`;
+        applyButton.addEventListener('click', () => {
+            updateSelectedCharSettings((colorSettings, avatarName) => {
+                colorSettings.colorOverrides[avatarName] = suggestion.dialogue;
+                if (suggestion.gradient.length > 0)
+                    colorSettings.gradientColorOverrides[avatarName] = [...suggestion.gradient];
+            }, stChar);
+            if (stCharGetter()?.uid === stChar.uid) {
+                refresh(stChar);
+            }
+        });
+
+        const dismissButton = document.createElement('div');
+        dismissButton.className = "menu_button menu_button_icon";
+        dismissButton.innerHTML = `<i class="fa-solid fa-xmark"></i><span>Dismiss</span>`;
+        dismissButton.addEventListener('click', () => {
+            aiResult.replaceChildren();
+            aiResult.classList.add("displayNone");
+        });
+
+        const buttons = document.createElement('div');
+        buttons.className = "dc-button-row";
+        buttons.append(applyButton, dismissButton);
+
+        aiResult.replaceChildren(swatches, ...(suggestion.reason ? [reason] : []), buttons);
+        aiResult.classList.remove("displayNone");
+    }
+
+    return { element: wrapper, refresh, updatePreview };
+
+    /**
+     * @param {string} id 
+     * @param {string?} inputId 
+     * @param {string} labelText 
+     * @param {string} description 
+     * @param {HTMLElement} control 
+     */
+    function createLabeledRow(id, inputId, labelText, description, control) {
+        const label = document.createElement(inputId ? 'label' : 'span');
+        if (inputId) {
+            /** @type {HTMLLabelElement} */ (label).htmlFor = inputId;
+        }
+        label.title = description;
+        label.innerHTML = `${labelText}<span class="margin5 fa-solid fa-circle-info opacity50p"></span>`;
+
+        const row = document.createElement('div');
+        row.id = id;
+        row.append(label, control);
+        return row;
     }
 }
 
@@ -930,6 +1295,7 @@ jQuery(async () => {
 
     eventSource.once(event_types.APP_READY, () => {
         onPersonaChanged(getCurrentPersona()); // Initialize color inputs with starting values.
+        onCharacterChanged(getCharacterBeingEdited());
         updatePersonasStyleSheet();
         updateCharactersStyleSheet();
     });

@@ -72,11 +72,36 @@
                         <span id="xdc-gradient_hue_shift_value" class="dc-range-value"></span>
                     </div>
                 </div>
-                <div id="xdc-gradient_static_end_color_row">
-                    <label for="xdc-gradient_static_end_color" title="The end color used when 'End Color Source' is 'Static Color'.">
-                        Static End Color<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                <div id="xdc-gradient_stop_count_row">
+                    <label for="xdc-gradient_stop_count" title="How many colors automatic gradients use, including the dialogue color. Also how many colors the AI is asked for.">
+                        Colors in Gradient<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
                     </label>
-                    <div id="xdc-gradient_static_end_color_slot"></div>
+                    <div class="dc-range-row">
+                        <input type="range" id="xdc-gradient_stop_count" name="xdc-gradient_stop_count" min="2" max="6" step="1">
+                        <span id="xdc-gradient_stop_count_value" class="dc-range-value"></span>
+                    </div>
+                </div>
+                <div id="xdc-gradient_static_end_color_row">
+                    <span title="The colors the dialogue color blends into, in order, when 'End Color Source' is 'Static Color'.">
+                        Static Gradient Colors<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                    </span>
+                    <div id="xdc-gradient_static_end_colors_slot"></div>
+                </div>
+                <small class="dc-small-desc">Gradients can be turned on/off and given their own colors per character on the character card ("Dialogue Colors") and in the persona panel.</small>
+            </div>
+            <div id="xdc-ai_settings" class="xdc-extension_block dc-flex-container dc-color-settings-group">
+                <h4 title="Use your connected AI to suggest colors from a character's description.">
+                    AI Color Suggestions<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                </h4>
+                <small class="dc-small-desc">Open "Dialogue Colors" on a character card or in the persona panel and press "Suggest with AI". It uses the API you're currently connected to.</small>
+                <label for="xdc-ai_prompt" title="Available macros: {{name}}, {{description}}, {{personality}}, {{scenario}}, {{background}} (the chat background color), {{count}} (number of gradient colors) and {{example}}. The reply must contain hex colors, ideally as JSON.">
+                    Prompt<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                </label>
+                <textarea id="xdc-ai_prompt" class="text_pole textarea_compact" rows="8"></textarea>
+                <div class="dc-button-row">
+                    <div id="xdc-ai_prompt_restore" class="menu_button menu_button_icon" title="Restore the default prompt.">
+                        <i class="fa-solid fa-rotate-left"></i><span>Restore Default</span>
+                    </div>
                 </div>
             </div>
             <div id="xdc-char_dialogue_settings" class="xdc-extension_block dc-flex-container dc-color-settings-group">
