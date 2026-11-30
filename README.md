@@ -2,34 +2,33 @@
 
 This is a fork of [XanadusWorks/SillyTavern-Dialogue-Colorizer](https://github.com/XanadusWorks/SillyTavern-Dialogue-Colorizer) with minor improvements.
 
-## Improvements
-- Assigns character colours to a CSS variable '--character-color' so that it can be used in custom css. Scoped to the .mes element to support group chats.
-- **Live preview:** sample messages for the current chat's characters and your persona stay pinned at the top of the settings, styled exactly like the chat, and update while you drag sliders or pick colors. The character card / persona panel also shows a live sample.
-- **Simple settings panel:** choose where colors come from and what to color; everything else is in collapsible sections that show their current state. Options only appear while they do something.
-- **Gradients (optional)** for quoted text, names and chat bubbles:
-  - **Visual gradient editor:** click the bar to add a color, drag markers to move them (or drag them off the bar to remove them), and set each stop's type (*Custom color* or *Dialogue color*), color, position and opacity. *Reverse* and *Space evenly* buttons included.
-  - *Shape*: linear, radial or conic, with an adjustable angle.
-  - *Colors*: shift the hue of the dialogue color, pick colors from the avatar, or use a custom gradient for everyone.
-- **Animation (optional):** Pan, Flow, Shimmer, Hue Cycle or Pulse, with adjustable duration; can also animate gradient bubbles. Respects "reduce motion". The frame rate is limited (15 FPS by default, adjustable) to reduce GPU usage with blurred themes, especially in Firefox.
-- **Effects:** glow around colored text, bold dialogue.
-- **Readability (optional):** automatically lightens/darkens colors that would be hard to read on your theme background, with an adjustable minimum contrast (4.5:1 = WCAG AA).
-- **Narration tint (optional):** tints *italic* narration outside quotes with a faded version of the character's color.
-- **Per-character settings:** open **Dialogue Colors** on a character card or in the persona panel to set the dialogue color, whether gradients are used (Default / Off / Text / Bubbles / both), the animation, and the character's own gradient (edit the shown gradient to customize it; *Use global* undoes that). *Reset all* returns the character to the global settings.
-- **AI color suggestions:** press **Suggest with AI** in the Dialogue Colors panel. The character's name, description, personality and scenario (or the persona description) are sent to the API you're connected to, and the suggested colors are shown as swatches. Nothing changes until you press **Apply**. The prompt can be edited under *AI suggestions*.
-- **Name coloring (optional):** color the character/persona name above each message.
+## Features
+- **Every character and persona has its own style.** There are no global style settings: characters you never edited use their avatar's color on dialogue, and nothing else.
+- **Editor:** press the palette button next to *Add to Favorites* on a character card, or the one in the persona panel. Changes show in the chat right away. *Undo changes* goes back to how it was when you opened the editor, *Reset* goes back to the default, and *Copy from…* copies the style of another character or persona.
+  - **Color:** from the avatar, a custom color, or off; applied to dialogue, the name, *italic* narration and/or chat bubbles.
+  - **Gradient:** for text and/or bubbles. Colors come from a hue shift, the avatar, or a visual gradient editor (click the bar to add a color, drag markers to move them, drag them off the bar to remove them). Linear, radial or conic.
+  - **Animation:** Pan, Flow, Shimmer, Hue Cycle or Pulse, each with its own duration. Respects "reduce motion".
+  - **Effects:** glow and bold dialogue.
+  - **AI:** sends the character's name, description, personality and scenario (or the persona description) to the API you're connected to and shows the suggested colors. Nothing changes until you press **Apply**.
+- **Extension settings** (Extensions → Dialogue Colorizer) only has settings of the extension itself: turning it off, the animation frame rate (15 FPS by default, to reduce GPU usage with blurred themes), the readability adjustment and the AI prompt.
+- Styles follow characters when they're renamed or duplicated, and are removed when they're deleted.
+- Colors are available as CSS variables, scoped to each message to support group chats.
+
+### Updating from version 1
+Characters and personas with settings of their own keep their look: your global settings are copied into each of them once. All others use the default. Version 1's settings aren't changed, so you can go back to the `legacy` branch.
 
 ### Slash commands
 
 | Command | Description |
 | --- | --- |
 | `/dc-color [for=Name\|user] [#hex\|reset]` | Set, reset or get a character's dialogue color. |
-| `/dc-gradient [for=…] [mode=default\|off\|text\|bubbles\|both] [animation=default\|none\|pan\|flow\|shimmer\|hue\|pulse] [colors…\|reset]` | Set a character's gradient (evenly spaced; use `dialogue` for the dialogue color), gradient mode and animation. |
+| `/dc-gradient [for=…] [mode=default\|off\|text\|bubbles\|both] [animation=default\|none\|pan\|flow\|shimmer\|hue\|pulse] [colors…\|reset]` | Set a character's gradient (evenly spaced; use `dialogue` for the dialogue color), gradient mode and animation. `default` means off. |
 | `/dc-suggest [for=…] [apply=true]` | Ask the AI for colors; returns JSON and optionally applies them. |
 
 Without `for=`, commands target the current character in a one-on-one chat.
 
 ### CSS variables
-Set on every colored `.mes` element, for use in custom CSS:
+Set on the `.mes` elements of colored characters, for use in custom CSS:
 
 | Variable | Value |
 | --- | --- |
@@ -63,6 +62,9 @@ div.mes .mesIDDisplay:not(:empty), div.mes .mes_timer:not(:empty), div.mes .toke
     margin-bottom: 3px;
 }
 ```
+
+## Development
+The style, gradient, CSS and settings code in `src/style` and `src/settings` doesn't depend on SillyTavern. Test it with `npm test`.
 
 ## Installation and Basic Usage
 Use ST's built-in third-party extension installer. Enter this repository's URL in the Extensions tab under "Install Extension".

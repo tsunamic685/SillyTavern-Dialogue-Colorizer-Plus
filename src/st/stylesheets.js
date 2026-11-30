@@ -1,0 +1,132 @@
+import { buildCharacterCss, buildSharedCss } from "../style/css.js";
+import { resolveColors } from "../style/resolve.js";
+import { getAllPersonas, getCharacterBeingEdited, getCurrentChatCharacters } from "./events.js";
+import { getAvatarPalette } from "./palettes.js";
+import { CharacterType } from "./STCharacter.js";
+import { getThemeChatBackgroundRgb } from "./theme.js";
+
+/**
+ * @typedef {import("./STCharacter.js").STCharacter} STCharacter
+ * @typedef {import("../settings/store.js").SettingsStore} SettingsStore
+ */
+
+/** Keeps the page's per-character styles up to date. */
+export class StyleSheets {
+    #store;
+    /** @type {Map<string, { element: HTMLStyleElement, version: number, getCharacters: () => (STCharacter?)[] }>} */
+    #sheets = new Map();
+    /** @type {Map<string, ReturnType<typeof setTimeout>>} */
+    #scheduled = new Map();
+
+    /** Shown in the editor, so its preview is styled even if it isn't in the chat. @type {STCharacter?} */
+    editedCharacter = null;
+
+    /** @param {SettingsStore} store */
+    constructor(store) {
+        this.#store = store;
+        this.#addSheet(CharacterType.CHARACTER, "xdc-chars_style_sheet", () => [
+            ...getCurrentChatCharacters(), getCharacterBeingEdited(),
+            ...(this.editedCharacter?.type === CharacterType.CHARACTER ? [this.editedCharacter] : []),
+        ]);
+        // All personas, as a chat can have messages from personas the user isn't currently using.
+        this.#addSheet(CharacterType.PERSONA, "xdc-personas_style_sheet", () => getAllPersonas());
+    }
+
+    /**
+     * @param {string} type
+     * @param {string} id
+     * @param {() => (STCharacter?)[]} getCharacters
+     */
+    #addSheet(type, id, getCharacters) {
+        const element = document.createElement("style");
+        element.id = id;
+        document.body.appendChild(element);
+        this.#sheets.set(type, { element, version: 0, getCharacters });
+    }
+
+    /**
+     * Updates at most once every `delay` ms, and always once more after the last call.
+     *
+     * @param {string=} type Both sheets if omitted.
+     * @param {number=} delay
+     */
+    schedule(type, delay = 50) {
+        for (const key of type ? [type] : this.#sheets.keys()) {
+            if (!this.#scheduled.has(key)) {
+                this.#scheduled.set(key, setTimeout(() => {
+                    this.#scheduled.delete(key);
+                    this.#update(key);
+                }, delay));
+            }
+        }
+    }
+
+    /** @param {string} type */
+    async #update(type) {
+        const sheet = this.#sheets.get(type);
+        if (!sheet) {
+            return;
+        }
+        // Updates are async; a slow, older update must not overwrite a newer one.
+        const version = ++sheet.version;
+        const css = this.#store.core.enabled ? await this.#build(sheet.getCharacters()) : "";
+        if (version === sheet.version) {
+            sheet.element.textContent = css;
+        }
+    }
+
+    /** @param {(STCharacter?)[]} characters */
+    async #build(characters) {
+        // The character being edited is usually also in the chat.
+        const unique = [...new Map(characters.filter(char => char !== null).map(char => [char.uid, char])).values()];
+        const results = await Promise.all(unique.map(char => this.#buildCharacter(char)));
+        const stepCounts = results.flatMap(result => result ? [...result.easedStepCounts] : []);
+        return buildSharedCss(stepCounts) + results.map(result => result?.css ?? "").join("");
+    }
+
+    /**
+     * @param {STCharacter} stChar
+     * @returns {Promise<import("../style/resolve.js").ResolvedColors?>} The colors as shown, or `null` if it isn't colored.
+     */
+    resolveColors(stChar) {
+        const { readability } = this.#store.core;
+        return resolveColors(this.#store.getStyle(stChar), {
+            getPalette: () => getAvatarPalette(stChar),
+            readability: readability.enabled
+                ? { background: getThemeChatBackgroundRgb(), minContrast: readability.minContrast }
+                : null,
+        });
+    }
+
+    /** @param {STCharacter} stChar */
+    async #buildCharacter(stChar) {
+        try {
+            const style = this.#store.getStyle(stChar);
+            const colors = await this.resolveColors(stChar);
+            return colors && buildCharacterCss({ escapedUid: CSS.escape(stChar.uid), style, colors, fps: this.#store.core.animation.fps });
+        }
+        catch (error) {
+            // One failing character shouldn't break everyone's styles.
+            console.error(`[XDC] Failed to style '${stChar.uid}'.`, error);
+            return null;
+        }
+    }
+}
+
+/**
+ * Aligns an animation to the document's timeline. Otherwise messages added at different times would change on different
+ * frames, and together still make the browser redraw at the full frame rate.
+ * Also keeps animations from restarting when a message is re-rendered, like while streaming.
+ *
+ * @param {AnimationEvent} event
+ */
+export function alignAnimationStart(event) {
+    if (!event.animationName.startsWith("xdc-") || !(event.target instanceof Element)) {
+        return;
+    }
+    for (const animation of event.target.getAnimations()) {
+        if (animation instanceof CSSAnimation && animation.animationName === event.animationName) {
+            animation.startTime = 0;
+        }
+    }
+}

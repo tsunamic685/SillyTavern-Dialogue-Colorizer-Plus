@@ -1,79 +1,11 @@
-import { ExColor } from "./ExColor.js";
-import { createColorTextPickerCombo } from "./element-creators.js";
-import { setInputColorPickerComboValue } from "./utils.js";
+import { ExColor } from "../lib/ExColor.js";
+import { clamp, DIALOGUE_COLOR_STOP, normalizeHex, sanitizeStops } from "../style/stops.js";
+import { createColorInput } from "./controls.js";
 
-/**
- * Special stop color meaning "use the character's dialogue color".
- */
-export const DIALOGUE_COLOR_STOP = "dialogue";
-
-/**
- * @typedef {object} GradientStop
- * @property {string} color A `#rrggbb` hex color, or {@link DIALOGUE_COLOR_STOP}.
- * @property {number} position 0-100 (%).
- * @property {number} opacity 0-100 (%).
- */
+/** @typedef {import("../style/stops.js").GradientStop} GradientStop */
 
 /** Dragging a marker further than this (px) above/below the track removes it, like in image editors. */
 const DRAG_REMOVE_DISTANCE = 40;
-
-/**
- * @param {number} value
- * @param {number} min
- * @param {number} max
- */
-function clamp(value, min, max) {
-    return Math.min(max, Math.max(min, value));
-}
-
-/**
- * Returns a valid copy of a stop, or `null` if it can't be repaired.
- *
- * @param {any} stop
- * @returns {GradientStop?}
- */
-export function sanitizeStop(stop) {
-    if (!stop || typeof stop !== "object") {
-        return null;
-    }
-    const color = stop.color === DIALOGUE_COLOR_STOP
-        ? DIALOGUE_COLOR_STOP
-        : (ExColor.isValidHexString(stop.color) ? ExColor.getHexWithHash(ExColor.hexShortToLong(stop.color)).toLowerCase() : null);
-    if (!color) {
-        return null;
-    }
-    const position = Number(stop.position);
-    const opacity = Number(stop.opacity ?? 100);
-    return {
-        color,
-        position: Number.isFinite(position) ? clamp(Math.round(position * 10) / 10, 0, 100) : 0,
-        opacity: Number.isFinite(opacity) ? clamp(Math.round(opacity), 0, 100) : 100,
-    };
-}
-
-/**
- * Sanitizes and sorts a list of stops. Returns an empty array if the input isn't a list.
- *
- * @param {any} stops
- * @returns {GradientStop[]}
- */
-export function sanitizeStops(stops) {
-    if (!Array.isArray(stops)) {
-        return [];
-    }
-    return stops.map(sanitizeStop).filter(Boolean).sort((a, b) => a.position - b.position);
-}
-
-/**
- * Creates evenly spaced stops from a list of colors.
- *
- * @param {string[]} colors Hex colors or {@link DIALOGUE_COLOR_STOP}.
- * @returns {GradientStop[]}
- */
-export function evenlySpacedStops(colors) {
-    const last = Math.max(1, colors.length - 1);
-    return colors.map((color, i) => ({ color, position: Math.round((i / last) * 1000) / 10, opacity: 100 }));
-}
 
 /**
  * @param {GradientStop} stop
@@ -186,14 +118,8 @@ export function createGradientEditor({ id, onChange, dialogueColorHex = "#e18a24
         typeSelect.appendChild(option);
     }
 
-    const colorCombo = createColorTextPickerCombo(
-        (textboxValue) => {
-            const trimmed = textboxValue.trim();
-            return ExColor.isValidHexString(trimmed) ? ExColor.getHexWithHash(trimmed) : null;
-        },
-        (hex) => updateSelected({ color: ExColor.getHexWithHash(ExColor.hexShortToLong(hex)).toLowerCase() })
-    );
-    colorCombo.classList.add("dc-ge-color");
+    const colorInput = createColorInput({ label: "Stop color", onChange: (hex) => updateSelected({ color: hex }) });
+    colorInput.element.classList.add("dc-ge-color");
 
     const positionInput = createNumberInput("Position", "Where this color sits along the gradient.");
     const opacityInput = createNumberInput("Opacity", "How opaque this color is. Lower values let the background show through.");
@@ -211,7 +137,7 @@ export function createGradientEditor({ id, onChange, dialogueColorHex = "#e18a24
 
     const controls = document.createElement('div');
     controls.className = "dc-ge-controls";
-    controls.append(typeLabel, colorCombo, positionInput.label, opacityInput.label);
+    controls.append(typeLabel, colorInput.element, positionInput.label, opacityInput.label);
 
     // Whole-gradient actions
     const reverseButton = createActionButton("fa-right-left", "Reverse", "Flip the gradient.", () => {
@@ -341,9 +267,9 @@ export function createGradientEditor({ id, onChange, dialogueColorHex = "#e18a24
         if (selected) {
             const isDialogue = selected.color === DIALOGUE_COLOR_STOP;
             typeSelect.value = isDialogue ? DIALOGUE_COLOR_STOP : "custom";
-            colorCombo.classList.toggle("displayNone", isDialogue);
+            colorInput.element.classList.toggle("displayNone", isDialogue);
             if (!isDialogue) {
-                setInputColorPickerComboValue(colorCombo, selected.color);
+                colorInput.set(selected.color);
             }
             if (document.activeElement !== positionInput.input) {
                 positionInput.input.value = String(selected.position);
@@ -481,8 +407,9 @@ export function createGradientEditor({ id, onChange, dialogueColorHex = "#e18a24
             render();
         },
         setDialogueColor(hex) {
-            if (ExColor.isValidHexString(hex) && hex !== dialogueHex) {
-                dialogueHex = ExColor.getHexWithHash(hex);
+            const normalized = normalizeHex(hex);
+            if (normalized && normalized !== dialogueHex) {
+                dialogueHex = normalized;
                 render();
             }
         },

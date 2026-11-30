@@ -1,17 +1,12 @@
 /* ---------- Settings layout ---------- */
 
-.dc-flex-container {
-    display: flex;
-    flex-flow: column nowrap;
-}
-
 .dc-settings {
     padding-top: 4px;
 }
 
-/* So focused controls aren't scrolled underneath the sticky preview. */
-.dc-settings :is(input, select, textarea, summary, .menu_button) {
-    scroll-margin-top: 30vh;
+.dc-settings > .dc-hint {
+    display: block;
+    margin-bottom: 6px;
 }
 
 .dc-group {
@@ -41,8 +36,7 @@ div.dc-group,
     margin: 0;
 }
 
-.dc-group > summary,
-.dc-char-overrides > summary {
+.dc-group > summary {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -50,13 +44,11 @@ div.dc-group,
     list-style: none;
 }
 
-.dc-group > summary::-webkit-details-marker,
-.dc-char-overrides > summary::-webkit-details-marker {
+.dc-group > summary::-webkit-details-marker {
     display: none;
 }
 
-.dc-group > summary::before,
-.dc-char-overrides > summary::before {
+.dc-group > summary::before {
     content: "\f054"; /* chevron-right */
     font-family: "Font Awesome 6 Free", "FontAwesome";
     font-weight: 900;
@@ -67,13 +59,11 @@ div.dc-group,
     transition: transform 0.15s;
 }
 
-.dc-group[open] > summary::before,
-.dc-char-overrides[open] > summary::before {
+.dc-group[open] > summary::before {
     transform: rotate(90deg);
 }
 
-.dc-group > summary:focus-visible,
-.dc-char-overrides > summary:focus-visible {
+.dc-group > summary:focus-visible {
     outline: 2px solid var(--SmartThemeQuoteColor, #e18a24);
     outline-offset: 2px;
     border-radius: 4px;
@@ -106,12 +96,6 @@ div.dc-group,
 .dc-row select {
     width: 100%;
     margin: 0;
-}
-
-.dc-source {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
 }
 
 .dc-hint {
@@ -264,21 +248,7 @@ div.dc-group,
     padding: 5px 8px;
 }
 
-/* ---------- Per-character panel ---------- */
-
-.dc-char-overrides > summary .xdc-preview-mes {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-/* The character card can stay open all the time, and even one small animation makes the browser keep redrawing all
-   blurred panels. Only animate the sample while its section is open. */
-.dc-char-overrides:not([open]) > summary .xdc-preview-mes q {
-    animation: none !important;
-}
+/* ---------- Editor ---------- */
 
 .dc-badge {
     flex: none;
@@ -286,11 +256,6 @@ div.dc-group,
     border: 1px solid var(--SmartThemeQuoteColor, #e18a24);
     border-radius: 999px;
     font-size: 0.75em;
-}
-
-.dc-char-overrides-content {
-    gap: 8px;
-    padding: 8px 0;
 }
 
 .dc-ai-result {
@@ -315,15 +280,6 @@ div.dc-group,
     height: 1.4em;
     border-radius: 20%;
     border: 1px solid gray;
-}
-
-.dc-gradient-header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 4px;
-    margin-bottom: 4px;
 }
 
 /* ---------- Gradient editor ---------- */
@@ -459,16 +415,120 @@ div.dc-group,
     min-width: 8em;
 }
 
+/* A character that's being created has no avatar file to attach a style to yet. */
+#form_create[actiontype="createcharacter"] #xdc-char_editor_button {
+    display: none;
+}
+
+.dc-editor-popup {
+    width: min(720px, 96vw) !important;
+    aspect-ratio: auto !important;
+}
+
+.dc-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    text-align: left;
+}
+
+.dc-editor-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.dc-editor-avatar {
+    width: 40px;
+    height: 40px;
+    border-radius: 8px;
+    object-fit: cover;
+}
+
+.dc-editor-title {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.dc-editor-actions {
+    margin-left: auto;
+    align-items: center;
+}
+
+.dc-copy-select.text_pole {
+    width: auto;
+    max-width: 11em;
+    margin: 0;
+}
+
+.dc-badge-muted {
+    border-color: var(--SmartThemeBorderColor, #444);
+    opacity: 0.7;
+}
+
+.dc-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    border-bottom: 1px solid var(--SmartThemeBorderColor, #444);
+}
+
+.dc-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: inherit;
+    font: inherit;
+    opacity: 0.65;
+    cursor: pointer;
+}
+
+.dc-tab:hover,
+.dc-tab[aria-selected="true"] {
+    opacity: 1;
+}
+
+.dc-tab[aria-selected="true"] {
+    border-bottom-color: var(--SmartThemeQuoteColor, #e18a24);
+}
+
+.dc-tab:focus-visible {
+    outline: 2px solid var(--SmartThemeQuoteColor, #e18a24);
+    outline-offset: -2px;
+}
+
+.dc-tab-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    /* So the popup doesn't jump around when switching tabs. */
+    min-height: 15em;
+    padding: 4px 0;
+}
+
+.dc-tab-panel[hidden],
+.dc-ai-result[hidden] {
+    display: none;
+}
+
+.dc-tab-panel .checkbox_label {
+    margin: 0;
+}
+
 /* ---------- Previews ---------- */
 
+/* Stays in view while scrolling. */
 .dc-preview {
     position: sticky;
-    /* The scrolling settings panel has padding above the content. */
-    top: -10px;
+    top: 0;
     z-index: 2;
     max-height: 30vh;
     overflow-y: auto;
-    margin-bottom: 6px;
     padding: 6px 0;
     background-color: var(--SmartThemeBlurTintColor, #171717);
 }
@@ -480,25 +540,12 @@ div.dc-group,
     }
 }
 
-.dc-preview-messages {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
 .xdc-preview-mes {
     display: block;
     padding: 6px 10px;
     border: 1px solid var(--SmartThemeBorderColor, #444);
     border-radius: 10px;
     background-color: var(--SmartThemeBlurTintColor, transparent);
-}
-
-.xdc-preview-mes.xdc-preview-inline {
-    display: inline;
-    padding: 0;
-    border: none;
-    background: none;
 }
 
 .xdc-preview-name {

@@ -1,9 +1,6 @@
-import { getContext } from "../../../extensions.js";
-import { power_user } from "../../../power-user.js";
-import { stringFormat } from "./utils.js";
+import { getContext, power_user } from "./host.js";
 
 /**
- * @typedef {ValueOf<typeof CharacterType>} CharacterType
  * @readonly
  */
 export const CharacterType = {
@@ -14,18 +11,18 @@ export const CharacterType = {
 
 const PRIVATE_CTOR_KEY = Symbol();
 const SYSTEM_AVATAR_PATH = "img/five.png";
-const CharTypeToAvatarSrcFmt = {
+const AVATAR_PATHS = {
     [CharacterType.CHARACTER]: {
-        ["thumbnail"]: "/thumbnail?type=avatar&file={0}",
-        ["full"]: "/characters/{0}",
+        thumbnail: (name) => `/thumbnail?type=avatar&file=${name}`,
+        full: (name) => `/characters/${name}`,
     },
     [CharacterType.PERSONA]: {
-        ["thumbnail"]: "/User Avatars/{0}",
-        ["full"]: "/User Avatars/{0}",
+        thumbnail: (name) => `/User Avatars/${name}`,
+        full: (name) => `/User Avatars/${name}`,
     },
     [CharacterType.SYSTEM]: {
-        ["thumbnail"]: SYSTEM_AVATAR_PATH,
-        ["full"]: SYSTEM_AVATAR_PATH,
+        thumbnail: () => SYSTEM_AVATAR_PATH,
+        full: () => SYSTEM_AVATAR_PATH,
     },
 };
 
@@ -68,14 +65,12 @@ export class STCharacter {
 
     /** Gets the image file path of the character's avatar. */
     get avatarImageFilePath() {
-        const avatarPathFmt = CharTypeToAvatarSrcFmt[this.#charType]["full"];
-        return stringFormat(avatarPathFmt, encodeURIComponent(this.#avatarName));
+        return AVATAR_PATHS[this.#charType].full(encodeURIComponent(this.#avatarName));
     }
     
     /** Gets the thumbnail image file path of the character's avatar. */
     get avatarImageThumbnailFilePath() {
-        const avatarPathFmt = CharTypeToAvatarSrcFmt[this.#charType]["thumbnail"];
-        return stringFormat(avatarPathFmt, encodeURIComponent(this.#avatarName));
+        return AVATAR_PATHS[this.#charType].thumbnail(encodeURIComponent(this.#avatarName));
     }
 
     /** Gets a unique string identifier with the character's type and avatar name. */
@@ -116,22 +111,6 @@ export class STCharacter {
     }
 
     /**
-     * Creates a new character of the specified type by using `name` to look up the character's avatar name.
-     * Prefer using {@linkcode STCharacter.fromAvatar()} where possible.
-     * 
-     * @param {CharacterType} charType The character type.
-     * @param {string} name The character name.
-     * @returns {STCharacter}
-     */
-    static fromName(charType, name) {
-        if (!name) {
-            throw new Error("Invalid/empty character name.");
-        }
-        const avatarFileName = getAvatarFileNameFromCharName(charType, name);
-        return new STCharacter(PRIVATE_CTOR_KEY, charType, avatarFileName);
-    }
-
-    /**
      * Creates a new character of the specified type with the given avatar file name.
      * 
      * @param {CharacterType} charType The character type.
@@ -167,35 +146,6 @@ export class STCharacter {
 /**
  * 
  * @param {CharacterType} charType 
- * @param {string} name 
- * @returns {string}
- */
-function getAvatarFileNameFromCharName(charType, name) {
-    switch (charType) {
-        case CharacterType.CHARACTER: {
-            const character = getContext().characters.find(char => char.name === name);
-            if (!character) {
-                throw new Error(`Couldn't find '${name}' in character list; is the character list initialized?`);
-            }
-            return character.avatar;
-        }
-        case CharacterType.PERSONA: {
-            const personaId = Object.keys(power_user.personas).find(avatarId => power_user.personas[avatarId] === name);
-            if (!personaId) {
-                throw new Error(`Couldn't find '${name}' in persona list.`);
-            }
-            return personaId;
-        }
-        case CharacterType.SYSTEM:
-            return SYSTEM_AVATAR_PATH;
-        default:
-            throw new Error(`Invalid character type '${charType}'.`);
-    }
-}
-
-/**
- * 
- * @param {CharacterType} charType 
  * @param {string} avatarFileName 
  */
 function validateAvatarName(charType, avatarFileName) {
@@ -207,7 +157,7 @@ function validateAvatarName(charType, avatarFileName) {
             break;
         }
         case CharacterType.PERSONA: {
-            if (!Object.keys(power_user.personas).find(avatarId => avatarId === avatarFileName)) {
+            if (!Object.hasOwn(power_user.personas ?? {}, avatarFileName)) {
                 throw new Error(`Couldn't find '${avatarFileName}' in persona list.`)
             }
             break;

@@ -1,8 +1,13 @@
-import { getContext } from "../../../extensions.js";
-import { power_user } from "../../../power-user.js";
-import { ExColor } from "./ExColor.js";
-import { CharacterType, STCharacter } from "./STCharacter.js";
-import { getThemeChatBackgroundRgb } from "./utils.js";
+import { ExColor } from "../lib/ExColor.js";
+import { getContext } from "../st/host.js";
+import { getCharacterInfo } from "../st/character-info.js";
+import { getThemeChatBackgroundRgb } from "../st/theme.js";
+import { normalizeHex } from "../style/stops.js";
+
+/**
+ * @typedef {import("../st/STCharacter.js").STCharacter} STCharacter
+ * @typedef {import("../st/character-info.js").CharacterInfo} CharacterInfo
+ */
 
 /** Longest a single card field can be in the prompt, so huge cards don't blow the context. */
 const MAX_FIELD_LENGTH = 2000;
@@ -29,39 +34,6 @@ const SYSTEM_PROMPT = "You are a color designer. You only reply with a single JS
  * @property {string[]} gradient The suggested gradient end colors, as `#rrggbb`.
  * @property {string} reason The AI's explanation (may be empty).
  */
-
-/**
- * @typedef {object} CharacterInfo
- * @property {string} name
- * @property {string} description
- * @property {string} personality
- * @property {string} scenario
- */
-
-/**
- * Gets the card text used to describe a character or persona to the AI.
- *
- * @param {STCharacter} stChar
- * @returns {CharacterInfo}
- */
-export function getCharacterInfo(stChar) {
-    if (stChar.type === CharacterType.PERSONA) {
-        return {
-            name: power_user.personas?.[stChar.avatarName] ?? "",
-            description: power_user.persona_descriptions?.[stChar.avatarName]?.description ?? "",
-            personality: "",
-            scenario: "",
-        };
-    }
-
-    const character = getContext().characters.find(char => char.avatar === stChar.avatarName);
-    return {
-        name: character?.name ?? "",
-        description: character?.description ?? character?.data?.description ?? "",
-        personality: character?.personality ?? character?.data?.personality ?? "",
-        scenario: character?.scenario ?? character?.data?.scenario ?? "",
-    };
-}
 
 /**
  * Describes the chat background so the AI can keep its colors readable, e.g. `"dark, about #1e1e1e"`.
@@ -106,18 +78,6 @@ export function buildSuggestionPrompt(template, info, gradientCount) {
     };
 
     return template.replace(/\{\{(\w+)\}\}/g, (match, key) => values[key.toLowerCase()] ?? match);
-}
-
-/**
- * @param {any} value
- * @returns {string?} The value as `#rrggbb`, or `null` if it isn't a valid hex color.
- */
-function normalizeHex(value) {
-    if (typeof value !== "string") {
-        return null;
-    }
-    const trimmed = value.trim();
-    return ExColor.isValidHexString(trimmed) ? "#" + ExColor.hexShortToLong(trimmed).toLowerCase() : null;
 }
 
 /**

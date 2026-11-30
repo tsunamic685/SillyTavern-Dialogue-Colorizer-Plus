@@ -1,7 +1,4 @@
-import { EventEmitter } from "../../../../lib/eventemitter.js";
-import { user_avatar } from "../../../../script.js";
-import { getContext } from "../../../extensions.js";
-import { power_user } from "../../../power-user.js";
+import { EventEmitter, getContext, power_user, user_avatar } from "./host.js";
 import { STCharacter, CharacterType } from "./STCharacter.js";
 
 //#region Events
@@ -200,24 +197,6 @@ chatObserver.observe(elemChat, chatObserverConfig);
 //#endregion Events
 
 /**
- * Returns a value indicating whether the user is currently in any chat.
- * 
- * @returns {boolean}
- */
-export function isInAnyChat() {
-    return isInCharacterChat() || isInGroupChat();
-}
-
-/**
- * Returns a value indicating whether the user is currently in a user-to-character chat.
- * 
- * @returns {boolean}
- */
-export function isInCharacterChat() {
-    return isValidCharacterId(getContext().characterId);
-}
-
-/**
  * Character IDs are array indices, so `0` (or `"0"`) is a valid ID and must not be treated as "no character".
  *
  * @param {any} characterId
@@ -234,17 +213,6 @@ function isValidCharacterId(characterId) {
  */
 export function isInGroupChat() {
     return !!getContext().groupId;
-}
-
-/**
- * Gets all characters as a list of {@linkcode STCharacter} objects.
- * 
- * @returns {STCharacter[]}
- */
-export function getAllCharacters() {
-    return Object.values(getContext().characters).map(
-        (char) => STCharacter.fromAvatar(CharacterType.CHARACTER, char.avatar)
-    );
 }
 
 /**
@@ -302,6 +270,17 @@ export function getCurrentGroupCharacters() {
         .filter(Boolean);
 }
 
+/**
+ * @returns {STCharacter[]} The characters in the current chat (empty if not in a chat).
+ */
+export function getCurrentChatCharacters() {
+    if (isInGroupChat()) {
+        return getCurrentGroupCharacters() ?? [];
+    }
+    const character = getCurrentCharacter();
+    return character ? [character] : [];
+}
+
 const avatarUrlPole = document.getElementById("avatar_url_pole");
 /**
  * Gets the character that is currently being or was last edited. This is not necessarily the current character,
@@ -310,6 +289,10 @@ const avatarUrlPole = document.getElementById("avatar_url_pole");
  * @returns {STCharacter?} The character, or `null` if no existing character is being edited (e.g. creating a new one).
  */
 export function getCharacterBeingEdited() {
+    // The avatar of the last edited character stays in the form while creating a new one.
+    if (elemCharCardForm.getAttribute("actiontype") === "createcharacter") {
+        return null;
+    }
     return STCharacter.tryFromAvatar(CharacterType.CHARACTER, avatarUrlPole.getAttribute("value"));
 }
 

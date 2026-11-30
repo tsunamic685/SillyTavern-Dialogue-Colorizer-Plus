@@ -1,0 +1,235 @@
+import { DEFAULT_AI_PROMPT, requestColorSuggestion } from "./ai/suggest.js";
+import { SettingsStore } from "./settings/store.js";
+import { registerSlashCommands } from "./slash-commands.js";
+import {
+    expEventSource, exp_event_type, getCurrentCharacter, getCurrentPersona, getMessageAuthor, isInGroupChat,
+} from "./st/events.js";
+import { eventSource, event_types, extension_settings, getContext, power_user, saveSettingsDebounced } from "./st/host.js";
+import { forgetAvatarPalette } from "./st/palettes.js";
+import { CharacterType, STCharacter } from "./st/STCharacter.js";
+import { alignAnimationStart, StyleSheets } from "./st/stylesheets.js";
+import { AnimationStyle, ColorSource, GradientSource } from "./style/constants.js";
+import { createDefaultStyle } from "./style/schema.js";
+import { DIALOGUE_COLOR_STOP, evenlySpacedStops, normalizeHex } from "./style/stops.js";
+import { addEntryButtons } from "./ui/entry-buttons.js";
+import { createSettingsPanel } from "./ui/settings-panel.js";
+import { applySuggestion, openStyleEditor, refreshOpenEditor } from "./ui/style-editor.js";
+
+const store = new SettingsStore(extension_settings, saveSettingsDebounced);
+const styleSheets = new StyleSheets(store);
+
+/**
+ * @param {string} message
+ * @param {"error" | "warning" | "success" | "info"} type
+ */
+function notify(message, type) {
+    toastr[type](message, "Dialogue Colorizer");
+}
+
+/**
+ * @param {STCharacter} stChar
+ */
+function suggestColors(stChar) {
+    return requestColorSuggestion(stChar, {
+        promptTemplate: store.core.ai.prompt || DEFAULT_AI_PROMPT,
+        gradientCount: store.getStyle(stChar).gradient.count - 1,
+        responseLength: store.core.ai.responseLength,
+    });
+}
+
+/** @param {STCharacter} stChar */
+function openEditor(stChar) {
+    openStyleEditor(stChar, { store, styleSheets, suggestColors, notify }).catch(error => {
+        console.error("[XDC] The editor failed.", error);
+        notify(`The editor couldn't be opened: ${error?.message ?? error}`, "error");
+    });
+}
+
+/**
+ * Marks whose style a message uses.
+ *
+ * @param {HTMLElement} message
+ */
+function tagMessage(message) {
+    let author = null;
+    try {
+        author = getMessageAuthor(message);
+    }
+    catch (error) {
+        console.warn("[XDC] Error while getting message author.", error);
+    }
+    // Not found is expected for system messages and messages from deleted characters/personas.
+    if (author) {
+        message.setAttribute("xdc-author_uid", author.uid);
+    }
+}
+
+/**
+ * Finds the character a slash command refers to.
+ *
+ * @param {string | undefined} forValue A character name, or "user"/"persona" for the current persona.
+ * @returns {STCharacter}
+ */
+function resolveSlashCommandTarget(forValue) {
+    const value = String(forValue ?? "").trim();
+    if (!value) {
+        if (isInGroupChat()) {
+            throw new Error("In a group chat, say which character with for=Name.");
+        }
+        const current = getCurrentCharacter();
+        if (!current) {
+            throw new Error("No character is selected. Use for=Name, or for=user for your persona.");
+        }
+        return current;
+    }
+
+    const lower = value.toLowerCase();
+    if (["user", "persona", "{{user}}"].includes(lower)) {
+        const persona = getCurrentPersona();
+        if (!persona) {
+            throw new Error("Your current avatar isn't a saved persona.");
+        }
+        return persona;
+    }
+
+    const character = getContext().characters.find(char => char.name?.toLowerCase() === lower);
+    if (character) {
+        return STCharacter.fromAvatar(CharacterType.CHARACTER, character.avatar);
+    }
+    const personaAvatar = Object.keys(power_user.personas ?? {}).find(avatar => power_user.personas[avatar]?.toLowerCase() === lower);
+    if (personaAvatar) {
+        return STCharacter.fromAvatar(CharacterType.PERSONA, personaAvatar);
+    }
+    throw new Error(`Couldn't find a character or persona named '${value}'.`);
+}
+
+/** @param {STCharacter} stChar */
+const gradientOf = (stChar) => store.getStyle(stChar).gradient;
+
+const slashCommandApi = {
+    resolveTarget: resolveSlashCommandTarget,
+    gradientModes: ["default", "off", "text", "bubbles", "both"],
+    animationStyles: ["default", ...Object.values(AnimationStyle)],
+    async getDialogueColor(/** @type {STCharacter} */ stChar) {
+        const colors = await styleSheets.resolveColors(stChar);
+        return colors ? `#${colors.dialogue.toHex()}` : "";
+    },
+    setDialogueColor(/** @type {STCharacter} */ stChar, /** @type {string?} */ value) {
+        const hex = value === null ? null : normalizeHex(value);
+        if (value !== null && !hex) {
+            throw new Error(`'${value}' isn't a hex color like #ff4422.`);
+        }
+        store.updateStyle(stChar, style => style.color = hex ? { source: ColorSource.CUSTOM, custom: hex } : createDefaultStyle().color);
+    },
+    setGradientColors(/** @type {STCharacter} */ stChar, /** @type {string[]?} */ colors) {
+        if (colors === null) {
+            const { source, stops } = createDefaultStyle().gradient;
+            store.updateStyle(stChar, style => Object.assign(style.gradient, { source, stops }));
+            return;
+        }
+        const normalized = colors.map(color => {
+            const result = color.toLowerCase() === DIALOGUE_COLOR_STOP ? DIALOGUE_COLOR_STOP : normalizeHex(color);
+            if (!result) {
+                throw new Error(`'${color}' isn't a hex color like #ff4422 (or 'dialogue').`);
+            }
+            return result;
+        });
+        if (normalized.length < 2) {
+            throw new Error("A gradient needs at least two colors. Use 'dialogue' for the dialogue color.");
+        }
+        store.updateStyle(stChar, style => Object.assign(style.gradient, { source: GradientSource.CUSTOM, stops: evenlySpacedStops(normalized) }));
+    },
+    getGradientColors(/** @type {STCharacter} */ stChar) {
+        const { source, stops } = gradientOf(stChar);
+        return source === GradientSource.CUSTOM ? stops.map(stop => stop.color).join(" ") : "";
+    },
+    setGradientMode(/** @type {STCharacter} */ stChar, /** @type {string} */ mode) {
+        store.updateStyle(stChar, style => {
+            style.gradient.text = mode === "text" || mode === "both";
+            style.gradient.bubbles = mode === "bubbles" || mode === "both";
+        });
+    },
+    setAnimation(/** @type {STCharacter} */ stChar, /** @type {string} */ name) {
+        store.updateStyle(stChar, style => style.animation.style = name === "default" ? AnimationStyle.NONE : name);
+    },
+    suggest: suggestColors,
+    applySuggestion(/** @type {STCharacter} */ stChar, /** @type {any} */ suggestion) {
+        store.updateStyle(stChar, style => applySuggestion(style, suggestion));
+    },
+};
+
+/**
+ * @param {string} type
+ * @param {string | undefined} avatarName
+ */
+function onAvatarMaybeChanged(type, avatarName) {
+    if (avatarName) {
+        forgetAvatarPalette(`${type}|${avatarName}`);
+        styleSheets.schedule(type, 250);
+        refreshOpenEditor();
+    }
+}
+
+function registerEvents() {
+    const { CHARACTER, PERSONA } = CharacterType;
+    /**
+     * @param {string | undefined} eventType Missing in SillyTavern versions without that event.
+     * @param {(...args: any[]) => void} handler
+     */
+    const on = (eventType, handler) => {
+        if (eventType) {
+            eventSource.on(eventType, handler);
+        }
+    };
+
+    store.onStyleChanged(({ character }) => styleSheets.schedule(character.type));
+
+    on(event_types.CHAT_CHANGED, () => styleSheets.schedule(CHARACTER));
+    // Members can be added to/removed from a group without the chat changing.
+    on(event_types.GROUP_UPDATED, () => styleSheets.schedule(CHARACTER, 250));
+    on(event_types.CHARACTER_EDITED, (event) => onAvatarMaybeChanged(CHARACTER, event?.detail?.character?.avatar));
+    on(event_types.PERSONA_UPDATED, (avatarId) => onAvatarMaybeChanged(PERSONA, avatarId));
+
+    // Styles belong to avatar files, so they have to follow them.
+    on(event_types.CHARACTER_RENAMED, (oldAvatar, newAvatar) => {
+        store.moveStyle(CHARACTER, oldAvatar, newAvatar);
+        styleSheets.schedule(CHARACTER, 250);
+    });
+    on(event_types.CHARACTER_DUPLICATED, ({ oldAvatar, newAvatar }) => store.moveStyle(CHARACTER, oldAvatar, newAvatar, true));
+    on(event_types.CHARACTER_DELETED, ({ character }) => store.moveStyle(CHARACTER, character?.avatar, null));
+    on(event_types.PERSONA_CREATED, ({ avatarId, duplicatedFromAvatarId }) => {
+        if (duplicatedFromAvatarId) {
+            store.moveStyle(PERSONA, duplicatedFromAvatarId, avatarId, true);
+        }
+    });
+    on(event_types.PERSONA_DELETED, ({ avatarId }) => store.moveStyle(PERSONA, avatarId, null));
+
+    expEventSource.on(exp_event_type.MESSAGE_ADDED, tagMessage);
+    expEventSource.on(exp_event_type.CHAR_CARD_CHANGED, () => styleSheets.schedule(CHARACTER, 250));
+    // New personas would otherwise stay uncolored until the page was reloaded.
+    expEventSource.on(exp_event_type.PERSONA_ADDED, () => styleSheets.schedule(PERSONA, 250));
+
+    eventSource.once(event_types.APP_READY, () => {
+        styleSheets.schedule(undefined, 0);
+        if (store.migratedCount > 0) {
+            notify(`Copied the settings of ${store.migratedCount} customized character(s)/persona(s). Each one now has its own style, opened with the palette button on its card.`, "info");
+        }
+    });
+}
+
+jQuery(() => {
+    document.getElementById("extensions_settings2")?.append(createSettingsPanel(store, () => styleSheets.schedule()));
+    addEntryButtons(openEditor, notify);
+    document.addEventListener("animationstart", alignAnimationStart);
+    try {
+        registerSlashCommands(slashCommandApi);
+    }
+    catch (error) {
+        console.error("[XDC] Failed to register slash commands.", error);
+    }
+    registerEvents();
+
+    // Tag any messages that were rendered before the extension finished loading.
+    document.querySelectorAll("#chat > .mes").forEach(mes => tagMessage(/** @type {HTMLElement} */ (mes)));
+    styleSheets.schedule(undefined, 0);
+});

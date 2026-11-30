@@ -1,7 +1,7 @@
-import { getContext } from "../../../extensions.js";
+import { getContext } from "./st/host.js";
 
 /**
- * @typedef {import("./STCharacter.js").STCharacter} STCharacter
+ * @typedef {import("./st/STCharacter.js").STCharacter} STCharacter
  */
 
 /**
@@ -110,7 +110,7 @@ export function registerSlashCommands(api) {
         aliases: ["dialoguegradient"],
         helpString: `
             <div>Sets or gets a character's gradient (Dialogue Colorizer).</div>
-            <div>Pass colors separated by spaces to set an evenly spaced gradient (use <code>dialogue</code> for the dialogue color), <code>reset</code> to use the global gradient, or nothing to get the current colors.</div>
+            <div>Pass colors separated by spaces to set an evenly spaced gradient (use <code>dialogue</code> for the dialogue color), <code>reset</code> to go back to the automatic gradient, or nothing to get the current colors.</div>
             <div><strong>Examples:</strong>
                 <ul>
                     <li><pre><code>/dc-gradient dialogue #22aaff #ffcc00</code></pre></li>
@@ -122,14 +122,14 @@ export function registerSlashCommands(api) {
             forArgument(),
             SlashCommandNamedArgument.fromProps({
                 name: "mode",
-                description: "Where this character uses gradients.",
+                description: "Where this character uses gradients (default = off).",
                 typeList: [ARGUMENT_TYPE.STRING],
                 enumList: api.gradientModes,
                 forceEnum: true,
             }),
             SlashCommandNamedArgument.fromProps({
                 name: "animation",
-                description: "Animation style for this character.",
+                description: "Animation style for this character (default = none).",
                 typeList: [ARGUMENT_TYPE.STRING],
                 enumList: api.animationStyles,
                 forceEnum: true,
@@ -142,7 +142,7 @@ export function registerSlashCommands(api) {
                 isRequired: false,
             }),
         ],
-        returns: "The character's own gradient colors, separated by spaces (empty if it uses the global gradient).",
+        returns: "The character's own gradient colors, separated by spaces (empty if its gradient is automatic).",
         callback: safe((args, value) => {
             const stChar = api.resolveTarget(args.for);
             if (args.mode) {
