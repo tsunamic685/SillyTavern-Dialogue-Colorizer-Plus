@@ -5,6 +5,13 @@
             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content">
+            <div id="xdc-preview" class="xdc-extension_block dc-flex-container dc-color-settings-group">
+                <h4 title="Sample messages for the characters in the current chat and your persona. Updates as you change settings.">
+                    Preview<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                </h4>
+                <div id="xdc-preview_messages" class="dc-preview-messages"></div>
+            </div>
+
             <div id="xdc-global_dialogue_settings" class="xdc-extension_block dc-flex-container dc-color-settings-group">
                 <h4>Global Dialogue Settings</h4>
                 <div class="dc-flex-container">
@@ -19,56 +26,100 @@
                         <input type="checkbox" id="xdc-target_names" data-xdc-target="4">
                         <span>Names</span>
                     </label>
+                    <label class="checkbox_label" for="xdc-target_narration" title="Tint narration (*italic* text outside quotes) with a faded version of the character's color.">
+                        <input type="checkbox" id="xdc-target_narration" data-xdc-target="8">
+                        <span>Narration (italics)</span>
+                    </label>
                     <label class="checkbox_label" for="xdc-target_bubbles" title="Color the chat bubbles. Only works with the 'Bubbles' chat style.">
                         <input type="checkbox" id="xdc-target_bubbles" data-xdc-target="2">
                         <span>Chat Bubbles</span>
                     </label>
                 </div>
+                <label for="xdc-narration_strength" title="How much of the character's color is mixed into narration. 0% keeps your theme's italics color.">
+                    Narration Tint<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                </label>
+                <div class="dc-range-row">
+                    <input type="range" id="xdc-narration_strength" min="0" max="100" step="5">
+                    <span id="xdc-narration_strength_value" class="dc-range-value"></span>
+                </div>
                 <label for="xdc-chat_bubble_color_lightness" title="The lightness to use for the chat bubble color (0 = black, 1 = white).">
                     Chat Bubble Lightness<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
                 </label>
                 <div class="dc-range-row">
-                    <input type="range" id="xdc-chat_bubble_color_lightness" name="xdc-chat_bubble_color_lightness" min="0" max="1" step="0.01">
+                    <input type="range" id="xdc-chat_bubble_color_lightness" min="0" max="1" step="0.01">
                     <span id="xdc-chat_bubble_color_lightness_value" class="dc-range-value"></span>
                 </div>
             </div>
+
+            <div id="xdc-effects_settings" class="xdc-extension_block dc-flex-container dc-color-settings-group">
+                <h4>Effects &amp; Readability</h4>
+                <label for="xdc-effects_glow" title="A soft glow around colored text, in the character's color.">
+                    Glow<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                </label>
+                <div class="dc-range-row">
+                    <input type="range" id="xdc-effects_glow" min="0" max="10" step="1">
+                    <span id="xdc-effects_glow_value" class="dc-range-value"></span>
+                </div>
+                <label class="checkbox_label" for="xdc-effects_bold" title="Make quoted text bold.">
+                    <input type="checkbox" id="xdc-effects_bold">
+                    <span>Bold Dialogue</span>
+                </label>
+                <label class="checkbox_label" for="xdc-readability_enabled" title="Automatically lighten or darken text colors that would be hard to read on your theme's chat background. Applies to every color source, including avatar colors and AI suggestions.">
+                    <input type="checkbox" id="xdc-readability_enabled">
+                    <span>Keep Text Readable</span>
+                </label>
+                <label for="xdc-readability_min_contrast" title="The minimum contrast between text and the chat background. 4.5:1 is the WCAG standard for normal text; 3:1 is a looser minimum.">
+                    Minimum Contrast<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                </label>
+                <div class="dc-range-row">
+                    <input type="range" id="xdc-readability_min_contrast" min="1.5" max="10" step="0.5">
+                    <span id="xdc-readability_min_contrast_value" class="dc-range-value"></span>
+                </div>
+            </div>
+
             <div id="xdc-gradient_settings" class="xdc-extension_block dc-flex-container dc-color-settings-group">
-                <h4 title="Blend each character's dialogue color into a second color.">
+                <h4 title="Blend each character's dialogue color into other colors.">
                     Gradients<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
                 </h4>
                 <label class="checkbox_label" for="xdc-gradient_text" title="Use a gradient for colored text (quoted text and names).">
                     <input type="checkbox" id="xdc-gradient_text">
                     <span>Gradient Text</span>
                 </label>
-                <label class="checkbox_label" for="xdc-gradient_animate" title="Slowly pan the text gradient back and forth. Disabled automatically if your system requests reduced motion.">
-                    <input type="checkbox" id="xdc-gradient_animate">
-                    <span>Animate Text Gradient</span>
-                </label>
                 <label class="checkbox_label" for="xdc-gradient_bubbles" title="Use a gradient for chat bubbles. Requires the 'Chat Bubbles' target.">
                     <input type="checkbox" id="xdc-gradient_bubbles">
                     <span>Gradient Chat Bubbles</span>
                 </label>
-                <label for="xdc-gradient_angle" title="The direction of the gradient. 90° is left to right, 180° is top to bottom.">
-                    Angle<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                <label for="xdc-gradient_type" title="Linear blends in one direction, Radial from the center outward, Conic around the center.">
+                    Type<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
                 </label>
-                <div class="dc-range-row">
-                    <input type="range" id="xdc-gradient_angle" name="xdc-gradient_angle" min="0" max="360" step="5">
-                    <span id="xdc-gradient_angle_value" class="dc-range-value"></span>
+                <select id="xdc-gradient_type">
+                    <option value="linear">Linear</option>
+                    <option value="radial">Radial</option>
+                    <option value="conic">Conic</option>
+                </select>
+                <div id="xdc-gradient_angle_row">
+                    <label for="xdc-gradient_angle" title="Linear: the direction (90° is left to right, 180° is top to bottom). Conic: where the first color starts.">
+                        Angle<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                    </label>
+                    <div class="dc-range-row">
+                        <input type="range" id="xdc-gradient_angle" min="0" max="360" step="5">
+                        <span id="xdc-gradient_angle_value" class="dc-range-value"></span>
+                    </div>
                 </div>
-                <label for="xdc-gradient_end_color_source" title="Where the second color of the gradient comes from. Per-character end colors can be set on the character card and in the persona panel.">
-                    End Color Source<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                <label for="xdc-gradient_end_color_source" title="Where the gradient colors come from for characters without their own gradient. Characters can have their own gradient on the character card ('Dialogue Colors') and in the persona panel.">
+                    Colors From<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
                 </label>
-                <select id="xdc-gradient_end_color_source" name="xdc-gradient_end_color_source">
+                <select id="xdc-gradient_end_color_source">
                     <option value="hue_shift" title="Rotate the hue of the dialogue color.">Hue Shift</option>
-                    <option value="avatar_secondary" title="Use a second color picked from the avatar. Falls back to Hue Shift if the avatar has no distinct second color.">Avatar Secondary Color</option>
-                    <option value="static_color" title="Use the same end color for everyone.">Static Color</option>
+                    <option value="avatar_secondary" title="Use other colors picked from the avatar. Falls back to Hue Shift if the avatar has no other distinct colors.">Avatar Colors</option>
+                    <option value="static_color" title="Use the gradient you design below for everyone.">Custom Gradient</option>
                 </select>
                 <div id="xdc-gradient_hue_shift_row">
-                    <label for="xdc-gradient_hue_shift" title="How far to rotate the hue for the end color.">
+                    <label for="xdc-gradient_hue_shift" title="How far to rotate the hue for each following color. Also the fallback for Avatar Colors.">
                         Hue Shift<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
                     </label>
                     <div class="dc-range-row">
-                        <input type="range" id="xdc-gradient_hue_shift" name="xdc-gradient_hue_shift" min="-180" max="180" step="5">
+                        <input type="range" id="xdc-gradient_hue_shift" min="-180" max="180" step="5">
                         <span id="xdc-gradient_hue_shift_value" class="dc-range-value"></span>
                     </div>
                 </div>
@@ -77,23 +128,49 @@
                         Colors in Gradient<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
                     </label>
                     <div class="dc-range-row">
-                        <input type="range" id="xdc-gradient_stop_count" name="xdc-gradient_stop_count" min="2" max="6" step="1">
+                        <input type="range" id="xdc-gradient_stop_count" min="2" max="6" step="1">
                         <span id="xdc-gradient_stop_count_value" class="dc-range-value"></span>
                     </div>
                 </div>
-                <div id="xdc-gradient_static_end_color_row">
-                    <span title="The colors the dialogue color blends into, in order, when 'End Color Source' is 'Static Color'.">
-                        Static Gradient Colors<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                <div id="xdc-gradient_custom_row" class="dc-flex-container">
+                    <span title="The gradient used for everyone without their own gradient. 'Dialogue Color' stops use each character's own dialogue color.">
+                        Custom Gradient<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
                     </span>
-                    <div id="xdc-gradient_static_end_colors_slot"></div>
+                    <div id="xdc-gradient_custom_editor_slot"></div>
                 </div>
-                <small class="dc-small-desc">Gradients can be turned on/off and given their own colors per character on the character card ("Dialogue Colors") and in the persona panel.</small>
             </div>
+
+            <div id="xdc-animation_settings" class="xdc-extension_block dc-flex-container dc-color-settings-group">
+                <h4 title="Animate colored text. Turned off automatically if your system asks for reduced motion. Can be changed per character.">
+                    Animation<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                </h4>
+                <label for="xdc-animation_style">Style</label>
+                <select id="xdc-animation_style">
+                    <option value="none">None</option>
+                    <option value="pan" title="Slide the gradient back and forth. Needs a gradient.">Pan (slide back and forth)</option>
+                    <option value="flow" title="Scroll the gradient continuously. Needs a gradient.">Flow (scroll continuously)</option>
+                    <option value="shimmer" title="A light band sweeps across the text.">Shimmer</option>
+                    <option value="hue" title="Slowly cycle through every hue.">Hue Cycle</option>
+                    <option value="pulse" title="Gently pulse a glow in the character's color.">Pulse (glow)</option>
+                </select>
+                <label for="xdc-animation_speed" title="Seconds per animation cycle. Lower is faster.">
+                    Duration<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                </label>
+                <div class="dc-range-row">
+                    <input type="range" id="xdc-animation_speed" min="1" max="20" step="0.5">
+                    <span id="xdc-animation_speed_value" class="dc-range-value"></span>
+                </div>
+                <label class="checkbox_label" for="xdc-animation_bubbles" title="Also animate gradient chat bubbles (Pan and Flow only), at half speed.">
+                    <input type="checkbox" id="xdc-animation_bubbles">
+                    <span>Animate Gradient Bubbles</span>
+                </label>
+            </div>
+
             <div id="xdc-ai_settings" class="xdc-extension_block dc-flex-container dc-color-settings-group">
                 <h4 title="Use your connected AI to suggest colors from a character's description.">
                     AI Color Suggestions<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
                 </h4>
-                <small class="dc-small-desc">Open "Dialogue Colors" on a character card or in the persona panel and press "Suggest with AI". It uses the API you're currently connected to.</small>
+                <small class="dc-small-desc">Open "Dialogue Colors" on a character card or in the persona panel and press "Suggest with AI", or use <code>/dc-suggest</code>. It uses the API you're currently connected to.</small>
                 <label for="xdc-ai_prompt" title="Available macros: {{name}}, {{description}}, {{personality}}, {{scenario}}, {{background}} (the chat background color), {{count}} (number of gradient colors) and {{example}}. The reply must contain hex colors, ideally as JSON.">
                     Prompt<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
                 </label>
@@ -104,6 +181,7 @@
                     </div>
                 </div>
             </div>
+
             <div id="xdc-char_dialogue_settings" class="xdc-extension_block dc-flex-container dc-color-settings-group">
                 <div>
                     <h4 title="Dialogue settings for characters.">
@@ -134,6 +212,7 @@
                     <div id="xdc-persona_static_color_slot"></div>
                 </div>
             </div>
+            <small class="dc-small-desc">Slash commands: <code>/dc-color</code>, <code>/dc-gradient</code>, <code>/dc-suggest</code>. See <code>/help slash</code> for details.</small>
         </div>
     </div>
 </div>

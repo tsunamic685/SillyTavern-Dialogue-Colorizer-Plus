@@ -2,6 +2,7 @@ import { getContext } from "../../../extensions.js";
 import { power_user } from "../../../power-user.js";
 import { ExColor } from "./ExColor.js";
 import { CharacterType, STCharacter } from "./STCharacter.js";
+import { getThemeChatBackgroundRgb } from "./utils.js";
 
 /** Longest a single card field can be in the prompt, so huge cards don't blow the context. */
 const MAX_FIELD_LENGTH = 2000;
@@ -68,26 +69,9 @@ export function getCharacterInfo(stChar) {
  * @returns {string}
  */
 function describeChatBackground() {
-    const candidates = [
-        getComputedStyle(document.body).getPropertyValue("--SmartThemeBlurTintColor"),
-        getComputedStyle(document.body).backgroundColor,
-    ];
-
-    for (const candidate of candidates) {
-        const channels = candidate?.match(/[\d.]+/g)?.map(Number);
-        if (!channels || channels.length < 3 || !candidate.trim().startsWith("rgb")) {
-            continue;
-        }
-        const [r, g, b, a = 1] = channels;
-        if (a === 0) {
-            continue;
-        }
-        const hex = ExColor.rgb2hex([r, g, b]);
-        const lightness = ExColor.rgb2hsl([r, g, b])[2];
-        return `${lightness < 0.5 ? "dark" : "light"}, about #${hex}`;
-    }
-
-    return "dark";
+    const rgb = getThemeChatBackgroundRgb();
+    const lightness = ExColor.rgb2hsl(rgb)[2];
+    return `${lightness < 0.5 ? "dark" : "light"}, about #${ExColor.rgb2hex(rgb)}`;
 }
 
 /**

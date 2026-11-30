@@ -394,6 +394,34 @@ export class ExColor {
     }
 
     /**
+     * Gets the WCAG relative luminance (0 = black, 1 = white) of an RGB color.
+     *
+     * @param {ColorArray | RgbaObject} rgb Channels in the range `0-255`.
+     * @returns {number}
+     */
+    static relativeLuminance(rgb) {
+        const [r, g, b] = Array.isArray(rgb) ? rgb : [rgb.r, rgb.g, rgb.b];
+        const linear = (channel) => {
+            const c = channel / 255;
+            return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    }
+
+    /**
+     * Gets the WCAG contrast ratio (1-21) between two RGB colors.
+     *
+     * @param {ColorArray | RgbaObject} rgbA
+     * @param {ColorArray | RgbaObject} rgbB
+     * @returns {number}
+     */
+    static contrastRatio(rgbA, rgbB) {
+        const a = ExColor.relativeLuminance(rgbA);
+        const b = ExColor.relativeLuminance(rgbB);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    }
+
+    /**
      * Trims any beginning hash `#` from the hex string and throws on an invalid hex color string.
      * 
      * @param {any} hex 

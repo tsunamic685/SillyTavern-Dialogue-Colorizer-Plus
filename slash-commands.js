@@ -1,0 +1,194 @@
+import { getContext } from "../../../extensions.js";
+
+/**
+ * @typedef {import("./STCharacter.js").STCharacter} STCharacter
+ */
+
+/**
+ * The parts of the extension the slash commands need, passed in by index.js to avoid circular imports.
+ *
+ * @typedef {object} SlashCommandApi
+ * @property {(forValue: string | undefined) => STCharacter} resolveTarget Throws with a user-readable message if not found.
+ * @property {(stChar: STCharacter) => Promise<string>} getDialogueColor The effective color as `#rrggbb`, or "" if uncolored.
+ * @property {(stChar: STCharacter, hex: string?) => void} setDialogueColor `null` clears the override.
+ * @property {(stChar: STCharacter, colors: string[]?) => void} setGradientColors `null` clears the override.
+ * @property {(stChar: STCharacter) => string} getGradientColors Space-separated override colors, or "" if none.
+ * @property {(stChar: STCharacter, mode: string) => void} setGradientMode
+ * @property {(stChar: STCharacter, style: string) => void} setAnimation
+ * @property {(stChar: STCharacter) => Promise<{ dialogue: string, gradient: string[], reason: string }>} suggest
+ * @property {(stChar: STCharacter, suggestion: { dialogue: string, gradient: string[] }) => void} applySuggestion
+ * @property {string[]} gradientModes
+ * @property {string[]} animationStyles
+ */
+
+const RESET_WORDS = ["reset", "default", "none", "clear"];
+
+/**
+ * @param {string} message
+ */
+function warn(message) {
+    if (typeof toastr !== "undefined") {
+        toastr.warning(message, "Dialogue Colorizer");
+    }
+    console.warn(`[XDC] ${message}`);
+}
+
+/**
+ * Registers `/dc-color`, `/dc-gradient` and `/dc-suggest`. Does nothing on SillyTavern versions without
+ * the slash command parser.
+ *
+ * @param {SlashCommandApi} api
+ */
+export function registerSlashCommands(api) {
+    const context = getContext();
+    const { SlashCommandParser, SlashCommand, SlashCommandNamedArgument, SlashCommandArgument, ARGUMENT_TYPE } = context;
+    if (!SlashCommandParser || !SlashCommand || !SlashCommandNamedArgument || !SlashCommandArgument || !ARGUMENT_TYPE) {
+        console.info("[XDC] Slash command API not available; skipping slash commands.");
+        return;
+    }
+
+    const forArgument = () => SlashCommandNamedArgument.fromProps({
+        name: "for",
+        description: "Character name, or 'user' for your current persona. Defaults to the current character in a one-on-one chat.",
+        typeList: [ARGUMENT_TYPE.STRING],
+        isRequired: false,
+        // Autocomplete for character names, where supported.
+        ...(context.SlashCommandEnumValue ? {
+            enumProvider: () => [...getContext().characters.map(char => char.name), "user"]
+                .map(name => new context.SlashCommandEnumValue(name)),
+        } : {}),
+    });
+
+    /**
+     * Wraps a callback so errors show as a warning toast instead of breaking the script with a stack trace.
+     *
+     * @param {(args: Record<string, any>, value: string) => Promise<string> | string} callback
+     */
+    const safe = (callback) => async (args, value) => {
+        try {
+            return await callback(args, String(value ?? "").trim());
+        }
+        catch (error) {
+            warn(error?.message ?? String(error));
+            return "";
+        }
+    };
+
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: "dc-color",
+        aliases: ["dialoguecolor"],
+        helpString: `
+            <div>Sets or gets a character's dialogue color (Dialogue Colorizer).</div>
+            <div>Pass a hex color to set it, <code>reset</code> to go back to the default, or nothing to get the current color.</div>
+            <div><strong>Examples:</strong>
+                <ul>
+                    <li><pre><code>/dc-color #ff4422</code></pre></li>
+                    <li><pre><code>/dc-color for=user #8040c0</code></pre></li>
+                    <li><pre><code>/dc-color for=Alice reset</code></pre></li>
+                </ul>
+            </div>`,
+        namedArgumentList: [forArgument()],
+        unnamedArgumentList: [
+            SlashCommandArgument.fromProps({
+                description: "A hex color like #ff4422, or 'reset'.",
+                typeList: [ARGUMENT_TYPE.STRING],
+                isRequired: false,
+            }),
+        ],
+        returns: "The character's current dialogue color as #rrggbb.",
+        callback: safe(async (args, value) => {
+            const stChar = api.resolveTarget(args.for);
+            if (value) {
+                api.setDialogueColor(stChar, RESET_WORDS.includes(value.toLowerCase()) ? null : value);
+            }
+            return await api.getDialogueColor(stChar);
+        }),
+    }));
+
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: "dc-gradient",
+        aliases: ["dialoguegradient"],
+        helpString: `
+            <div>Sets or gets a character's gradient (Dialogue Colorizer).</div>
+            <div>Pass colors separated by spaces to set an evenly spaced gradient (use <code>dialogue</code> for the dialogue color), <code>reset</code> to use the global gradient, or nothing to get the current colors.</div>
+            <div><strong>Examples:</strong>
+                <ul>
+                    <li><pre><code>/dc-gradient dialogue #22aaff #ffcc00</code></pre></li>
+                    <li><pre><code>/dc-gradient for=Alice mode=text animation=flow</code></pre></li>
+                    <li><pre><code>/dc-gradient for=user reset</code></pre></li>
+                </ul>
+            </div>`,
+        namedArgumentList: [
+            forArgument(),
+            SlashCommandNamedArgument.fromProps({
+                name: "mode",
+                description: "Where this character uses gradients.",
+                typeList: [ARGUMENT_TYPE.STRING],
+                enumList: api.gradientModes,
+                forceEnum: true,
+            }),
+            SlashCommandNamedArgument.fromProps({
+                name: "animation",
+                description: "Animation style for this character.",
+                typeList: [ARGUMENT_TYPE.STRING],
+                enumList: api.animationStyles,
+                forceEnum: true,
+            }),
+        ],
+        unnamedArgumentList: [
+            SlashCommandArgument.fromProps({
+                description: "Colors separated by spaces, or 'reset'.",
+                typeList: [ARGUMENT_TYPE.STRING],
+                isRequired: false,
+            }),
+        ],
+        returns: "The character's own gradient colors, separated by spaces (empty if it uses the global gradient).",
+        callback: safe((args, value) => {
+            const stChar = api.resolveTarget(args.for);
+            if (args.mode) {
+                if (!api.gradientModes.includes(args.mode)) {
+                    throw new Error(`Unknown mode '${args.mode}'. Use one of: ${api.gradientModes.join(", ")}.`);
+                }
+                api.setGradientMode(stChar, args.mode);
+            }
+            if (args.animation) {
+                if (!api.animationStyles.includes(args.animation)) {
+                    throw new Error(`Unknown animation '${args.animation}'. Use one of: ${api.animationStyles.join(", ")}.`);
+                }
+                api.setAnimation(stChar, args.animation);
+            }
+            if (value) {
+                const colors = value.split(/[\s,]+/).filter(Boolean);
+                api.setGradientColors(stChar, colors.length === 1 && RESET_WORDS.includes(colors[0].toLowerCase()) ? null : colors);
+            }
+            return api.getGradientColors(stChar);
+        }),
+    }));
+
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: "dc-suggest",
+        helpString: `
+            <div>Asks the connected AI to suggest colors for a character from its description (Dialogue Colorizer).</div>
+            <div>Returns the suggestion as JSON. Add <code>apply=true</code> to use the colors straight away.</div>
+            <div><strong>Example:</strong> <pre><code>/dc-suggest for=Alice apply=true</code></pre></div>`,
+        namedArgumentList: [
+            forArgument(),
+            SlashCommandNamedArgument.fromProps({
+                name: "apply",
+                description: "Apply the suggested colors.",
+                typeList: [ARGUMENT_TYPE.BOOLEAN],
+                defaultValue: "false",
+                enumList: ["true", "false"],
+            }),
+        ],
+        returns: "The suggestion as JSON: {\"dialogue\": \"#rrggbb\", \"gradient\": [...], \"reason\": \"...\"}.",
+        callback: safe(async (args) => {
+            const stChar = api.resolveTarget(args.for);
+            const suggestion = await api.suggest(stChar);
+            if (String(args.apply).toLowerCase() === "true") {
+                api.applySuggestion(stChar, suggestion);
+            }
+            return JSON.stringify(suggestion);
+        }),
+    }));
+}
