@@ -188,7 +188,7 @@ export class ExColor {
         let h, s, l = maxMin / 2;
         if (max !== min) {
             let d = max - min;
-            s = l > 0.5 ? d / (2 - d) : d / maxMin;
+            s = l > 0.5 ? d / (2 - maxMin) : d / maxMin;
 
             switch (max) {
                 case r: h = (g - b) / d + (g < b ? 6 : 0); break;
@@ -268,7 +268,9 @@ export class ExColor {
         }
 
         function num2hex(num) {
-            const hex = num.toString(16);
+            // Clamp and round so out-of-range or fractional channels can't produce invalid hex (e.g. "100" or "-1").
+            const clamped = Math.min(255, Math.max(0, Math.round(Number(num) || 0)));
+            const hex = clamped.toString(16);
             return hex.length == 1 ? '0' + hex : hex;
         }
 
@@ -336,7 +338,7 @@ export class ExColor {
      */
     static hexIsShort(hex) {
         hex = this.#hexNormalize(hex);
-        return length === 3;
+        return hex.length === 3;
     }
 
     /**

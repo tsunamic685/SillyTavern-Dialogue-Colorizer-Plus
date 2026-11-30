@@ -82,7 +82,35 @@ export class STExtensionSettingsWrapper {
 }
 
 /**
+ * @param {any} value
+ * @returns {value is Record<string, any>}
+ */
+function isPlainObject(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * Recursively fills in any keys missing from `target` with (cloned) values from `defaults`.
+ * Existing values in `target` are never overwritten. Mutates and returns `target`.
+ *
+ * @param {Record<string, any>} target
+ * @param {Record<string, any>} defaults
+ */
+function fillMissingDefaults(target, defaults) {
+    for (const [key, defaultValue] of Object.entries(defaults)) {
+        if (!(key in target) || target[key] === undefined) {
+            target[key] = structuredClone(defaultValue);
+        }
+        else if (isPlainObject(defaultValue) && isPlainObject(target[key])) {
+            fillMissingDefaults(target[key], defaultValue);
+        }
+    }
+    return target;
+}
+
+/**
  * Ensures the settings dictionary for the specified extension is initialized and then returns it.
+ * Missing keys (including keys of nested objects added in newer versions) are filled from `defaultSettings`.
  * 
  * @template TSettings
  * @param {string} extensionName 
@@ -90,7 +118,7 @@ export class STExtensionSettingsWrapper {
  * @returns {TSettings}
  */
 export function initializeSettings(extensionName, defaultSettings) {
-    const savedSettings = extension_settings[extensionName];
-    extension_settings[extensionName] = Object.assign({}, defaultSettings ? structuredClone(defaultSettings) : {}, savedSettings);
+    const savedSettings = isPlainObject(extension_settings[extensionName]) ? extension_settings[extensionName] : {};
+    extension_settings[extensionName] = fillMissingDefaults(savedSettings, defaultSettings ?? {});
     return extension_settings[extensionName];
 }

@@ -142,6 +142,26 @@ export class STCharacter {
         validateAvatarName(charType, avatarFileName);
         return new STCharacter(PRIVATE_CTOR_KEY, charType, avatarFileName);
     }
+
+    /**
+     * Same as {@linkcode STCharacter.fromAvatar()}, but returns `null` instead of throwing
+     * when the avatar can't be found (e.g. a deleted character or persona).
+     *
+     * @param {CharacterType} charType The character type.
+     * @param {string} avatarFileName The avatar file name.
+     * @returns {STCharacter?}
+     */
+    static tryFromAvatar(charType, avatarFileName) {
+        if (!avatarFileName) {
+            return null;
+        }
+        try {
+            return STCharacter.fromAvatar(charType, avatarFileName);
+        }
+        catch {
+            return null;
+        }
+    }
 }
 
 /**
@@ -151,33 +171,26 @@ export class STCharacter {
  * @returns {string}
  */
 function getAvatarFileNameFromCharName(charType, name) {
-    let avatarFileName;
     switch (charType) {
         case CharacterType.CHARACTER: {
             const character = getContext().characters.find(char => char.name === name);
             if (!character) {
                 throw new Error(`Couldn't find '${name}' in character list; is the character list initialized?`);
             }
-
-            avatarFileName = character.avatar;
+            return character.avatar;
         }
         case CharacterType.PERSONA: {
             const personaId = Object.keys(power_user.personas).find(avatarId => power_user.personas[avatarId] === name);
             if (!personaId) {
-                throw new Error(`Couldn't find '${name}' in persona list.`)
+                throw new Error(`Couldn't find '${name}' in persona list.`);
             }
-
-            avatarFileName = personaId;
+            return personaId;
         }
-        case CharacterType.SYSTEM: {
-            avatarFileName = SYSTEM_AVATAR_PATH;
-        }
-        default: {
+        case CharacterType.SYSTEM:
+            return SYSTEM_AVATAR_PATH;
+        default:
             throw new Error(`Invalid character type '${charType}'.`);
-        }
     }
-
-    return avatarFileName;
 }
 
 /**

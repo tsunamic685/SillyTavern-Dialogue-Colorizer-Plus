@@ -1,4 +1,4 @@
-import { ColorizeSourceType, ColorizeTargetType } from "./index.js";
+import { ColorizeSourceType } from "./index.js";
 import { linkInputColorTextPicker } from "./utils.js";
 
 /** @typedef {{value: any, text: string, description: string}} DropdownOptionObject */
@@ -105,33 +105,4 @@ export function createColorSourceDropdown(id, onChangedCallback) {
     ];
 
     return createDropdownWithLabel(id, options, "Color Source", "The source to use for dialogue color.", onChangedCallback);
-}
-
-/**
- * 
- * @param {string} id The ID to set on the created elements.
- * @param {((event: Event) => void)=} onChangedCallback The 'onchange' callback to add to the dropdown.
- * @returns {HTMLDivElement} The div containing the label and dropdown.
- */
-export function createColorTargetDropdown(id, onChangedCallback) {
-    /** @type {DropdownOptionObject[]} */
-    const options = [
-        {
-            value: ColorizeTargetType.BUBBLES, 
-            text: "Chat Bubbles", 
-            description: "Color the chat bubbles. Only works with the 'Bubbles' chat style." 
-        },
-        {
-            value: ColorizeTargetType.QUOTED_TEXT, 
-            text: "Quoted Text", 
-            description: "Color quoted text." 
-        },
-        {
-            value: ColorizeTargetType.QUOTED_TEXT_AND_BUBBLES, 
-            text: "All", 
-            description: "Color both chat bubbles and quoted text." 
-        },
-    ];
-
-    return createDropdownWithLabel(id, options, "Color Targets", "Which elements to color.", onChangedCallback);
 }

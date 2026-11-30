@@ -151,8 +151,14 @@ export function setInputColorPickerComboValue(elemComboWrapper, hexValue) {
     const textInput = /** @type {HTMLInputElement} */ (elemComboWrapper.querySelector(`input[type="text"]`));
     const colorInput =/** @type {HTMLInputElement} */ (elemComboWrapper.querySelector(`input[type="color"]`));
     
-    textInput.value = hexValue ?? "";
-    colorInput.value = hexValue ?? "#000000";
+    const isValid = ExColor.isValidHexString(hexValue);
+    const textValue = isValid ? ExColor.getHexWithHash(hexValue) : "";
+    // Color inputs only accept the long '#rrggbb' form; a short '#rgb' value would be silently rejected.
+    const pickerValue = isValid ? '#' + ExColor.hexShortToLong(hexValue) : "#000000";
+
+    textInput.value = textValue;
+    textInput.setAttribute("lastValidValue", textValue);
+    colorInput.value = pickerValue;
 }
 
 /**

@@ -56,11 +56,12 @@ function onCharCardChanged(mutationList, observer) {
         const target = /** @type {HTMLElement} */ (mutation.target);
 
         const avatarFilePath = target.getAttribute("value");
-        if (!avatarFilePath) {
+        // Empty while creating a new character; unknown while a character is being imported/renamed.
+        const stChar = STCharacter.tryFromAvatar(CharacterType.CHARACTER, avatarFilePath);
+        if (!stChar) {
             continue;
         }
 
-        const stChar = STCharacter.fromAvatar(CharacterType.CHARACTER, avatarFilePath);
         expEventSource.emit(exp_event_type.CHAR_CARD_CHANGED, stChar);
     }
 }
@@ -125,7 +126,8 @@ function onPersonasChanged(mutationList, observer) {
         }
 
         const avatarFileName = avatarFilePath.slice(avatarFilePath.lastIndexOf('/') + 1);
-        return STCharacter.fromAvatar(CharacterType.PERSONA, avatarFileName);
+        // A removed persona is usually already gone from the persona list, so don't throw here.
+        return STCharacter.tryFromAvatar(CharacterType.PERSONA, avatarFileName);
     }
 }
 
@@ -212,7 +214,17 @@ export function isInAnyChat() {
  * @returns {boolean}
  */
 export function isInCharacterChat() {
-    return !!getContext().characterId;
+    return isValidCharacterId(getContext().characterId);
+}
+
+/**
+ * Character IDs are array indices, so `0` (or `"0"`) is a valid ID and must not be treated as "no character".
+ *
+ * @param {any} characterId
+ * @returns {boolean}
+ */
+function isValidCharacterId(characterId) {
+    return characterId !== undefined && characterId !== null && characterId !== "" && !Number.isNaN(Number(characterId));
 }
 
 /**
@@ -241,17 +253,17 @@ export function getAllCharacters() {
  * @returns {STCharacter[]}
  */
 export function getAllPersonas() {
-    return Object.entries(power_user.personas).map(
-        ([avatarId, name]) => STCharacter.fromAvatar(CharacterType.PERSONA, avatarId)
-    );
+    return Object.keys(power_user.personas ?? {})
+        .map(avatarId => STCharacter.tryFromAvatar(CharacterType.PERSONA, avatarId))
+        .filter(Boolean);
 }
 
 /**
  * Gets the user's currently selected persona.
- * @returns {STCharacter}
+ * @returns {STCharacter?} The current persona, or `null` if the current user avatar isn't a registered persona.
  */
 export function getCurrentPersona() {
-    return STCharacter.fromAvatar(CharacterType.PERSONA, user_avatar);
+    return STCharacter.tryFromAvatar(CharacterType.PERSONA, user_avatar);
 }
 
 /**
@@ -262,11 +274,11 @@ export function getCurrentPersona() {
 export function getCurrentCharacter() {
     const stContext = getContext();
     const currCharIndex = stContext.characterId;
-    if (!currCharIndex)
+    if (!isValidCharacterId(currCharIndex))
         return null;
 
-    const currCharAvatar = stContext.characters[currCharIndex].avatar;
-    return STCharacter.fromAvatar(CharacterType.CHARACTER, currCharAvatar);
+    const currCharAvatar = stContext.characters[currCharIndex]?.avatar;
+    return STCharacter.tryFromAvatar(CharacterType.CHARACTER, currCharAvatar);
 }
 
 /**
@@ -281,8 +293,13 @@ export function getCurrentGroupCharacters() {
         return null;
 
     const currGroup = stContext.groups.find(group => group.id === currGroupId);
-    return currGroup.members
-        .map(charAvatar => STCharacter.fromAvatar(CharacterType.CHARACTER, charAvatar));
+    if (!currGroup)
+        return [];
+
+    // Groups can still list members whose character was deleted; skip those instead of throwing.
+    return (currGroup.members ?? [])
+        .map(charAvatar => STCharacter.tryFromAvatar(CharacterType.CHARACTER, charAvatar))
+        .filter(Boolean);
 }
 
 const avatarUrlPole = document.getElementById("avatar_url_pole");
@@ -290,10 +307,10 @@ const avatarUrlPole = document.getElementById("avatar_url_pole");
  * Gets the character that is currently being or was last edited. This is not necessarily the current character,
  * as a character's card can be edited from a group chat.
  * 
- * @returns {STCharacter}
+ * @returns {STCharacter?} The character, or `null` if no existing character is being edited (e.g. creating a new one).
  */
 export function getCharacterBeingEdited() {
-    return STCharacter.fromAvatar(CharacterType.CHARACTER, avatarUrlPole.getAttribute("value"));
+    return STCharacter.tryFromAvatar(CharacterType.CHARACTER, avatarUrlPole.getAttribute("value"));
 }
 
 /**
@@ -305,7 +322,9 @@ export function getCharacterBeingEdited() {
 export function getMessageAuthor(message) {
     /** @type {HTMLImageElement} */
     const avatarThumbImg = message.querySelector(".mesAvatarWrapper > .avatar > img");
-    const avatarThumbSrc = avatarThumbImg.getAttribute("src");
+    const avatarThumbSrc = avatarThumbImg?.getAttribute("src");
+    if (!avatarThumbSrc)
+        return null;
 
     const isUser = message.getAttribute("is_user") === "true";
     // workaround for bug(?) in ST ('/sys {msg}' does not set 'is_system' attr to 'true')
@@ -321,7 +340,7 @@ export function getMessageAuthor(message) {
         charType = CharacterType.CHARACTER;
 
     const avatarFileName = getAvatarFileNameFromImgSrc(charType, avatarThumbSrc);
-    return STCharacter.fromAvatar(charType, avatarFileName);
+    return STCharacter.tryFromAvatar(charType, avatarFileName);
 }
 
 /**
@@ -330,21 +349,43 @@ export function getMessageAuthor(message) {
  * @returns {string?}
  */
 function getAvatarFileNameFromImgSrc(charType, imageSrc) {
-    let split = imageSrc.split('/').pop();
+    const split = imageSrc.split('/').pop();
     switch (charType) {
         case CharacterType.CHARACTER:
-            const charThumbRegexp = /\?type=avatar&file=(.*)/i;
-            const charMatch = split.match(charThumbRegexp)?.at(1);
-            return charMatch ? decodeURIComponent(charMatch) : split;
+            return extractAvatarFileName(split, "avatar");
         case CharacterType.PERSONA:
-            // TODO: Needs uri decode?
-            const userThumbRegexp = /\?type=persona&file=(.*)/i;
-            const userMatch = split.match(userThumbRegexp)?.at(1);
-            return userMatch ? decodeURIComponent(userMatch) : split;
-            // It turns out, this did in fact need a uri decode
+            return extractAvatarFileName(split, "persona");
         case CharacterType.SYSTEM:
             return imageSrc;
         default:
             return null;
+    }
+}
+
+/**
+ * Extracts the avatar file name from the last path segment of an avatar `src`, handling both
+ * thumbnail URLs (`thumbnail?type=persona&file=name.png`) and direct paths (`name.png?v=123`).
+ *
+ * @param {string} lastSegment
+ * @param {string} thumbnailType
+ * @returns {string}
+ */
+function extractAvatarFileName(lastSegment, thumbnailType) {
+    const thumbRegexp = new RegExp(`[?&]type=${thumbnailType}&file=([^&#]*)`, "i");
+    const thumbMatch = lastSegment.match(thumbRegexp)?.at(1);
+    const fileName = thumbMatch ?? lastSegment.replace(/[?#].*$/, "");
+    return safeDecodeURIComponent(fileName);
+}
+
+/**
+ * @param {string} value
+ * @returns {string}
+ */
+function safeDecodeURIComponent(value) {
+    try {
+        return decodeURIComponent(value);
+    }
+    catch {
+        return value;
     }
 }

@@ -7,43 +7,106 @@
         <div class="inline-drawer-content">
             <div id="xdc-global_dialogue_settings" class="xdc-extension_block dc-flex-container dc-color-settings-group">
                 <h4>Global Dialogue Settings</h4>
-                <label for="xdc-chat_bubble_color_lightness" title="The lightness to use for the chat bubble color.">
+                <div class="dc-flex-container">
+                    <span title="Which elements to color.">
+                        Color Targets<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                    </span>
+                    <label class="checkbox_label" for="xdc-target_quoted_text" title="Color quoted text.">
+                        <input type="checkbox" id="xdc-target_quoted_text" data-xdc-target="1">
+                        <span>Quoted Text</span>
+                    </label>
+                    <label class="checkbox_label" for="xdc-target_names" title="Color the character/persona name above each message.">
+                        <input type="checkbox" id="xdc-target_names" data-xdc-target="4">
+                        <span>Names</span>
+                    </label>
+                    <label class="checkbox_label" for="xdc-target_bubbles" title="Color the chat bubbles. Only works with the 'Bubbles' chat style.">
+                        <input type="checkbox" id="xdc-target_bubbles" data-xdc-target="2">
+                        <span>Chat Bubbles</span>
+                    </label>
+                </div>
+                <label for="xdc-chat_bubble_color_lightness" title="The lightness to use for the chat bubble color (0 = black, 1 = white).">
                     Chat Bubble Lightness<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
-                    <input type="text" id="xdc-chat_bubble_color_lightness" name="xdc-chat_bubble_color_lightness" class="text_pole textarea_compact">
                 </label>
+                <div class="dc-range-row">
+                    <input type="range" id="xdc-chat_bubble_color_lightness" name="xdc-chat_bubble_color_lightness" min="0" max="1" step="0.01">
+                    <span id="xdc-chat_bubble_color_lightness_value" class="dc-range-value"></span>
+                </div>
+            </div>
+            <div id="xdc-gradient_settings" class="xdc-extension_block dc-flex-container dc-color-settings-group">
+                <h4 title="Blend each character's dialogue color into a second color.">
+                    Gradients<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                </h4>
+                <label class="checkbox_label" for="xdc-gradient_text" title="Use a gradient for colored text (quoted text and names).">
+                    <input type="checkbox" id="xdc-gradient_text">
+                    <span>Gradient Text</span>
+                </label>
+                <label class="checkbox_label" for="xdc-gradient_animate" title="Slowly pan the text gradient back and forth. Disabled automatically if your system requests reduced motion.">
+                    <input type="checkbox" id="xdc-gradient_animate">
+                    <span>Animate Text Gradient</span>
+                </label>
+                <label class="checkbox_label" for="xdc-gradient_bubbles" title="Use a gradient for chat bubbles. Requires the 'Chat Bubbles' target.">
+                    <input type="checkbox" id="xdc-gradient_bubbles">
+                    <span>Gradient Chat Bubbles</span>
+                </label>
+                <label for="xdc-gradient_angle" title="The direction of the gradient. 90° is left to right, 180° is top to bottom.">
+                    Angle<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                </label>
+                <div class="dc-range-row">
+                    <input type="range" id="xdc-gradient_angle" name="xdc-gradient_angle" min="0" max="360" step="5">
+                    <span id="xdc-gradient_angle_value" class="dc-range-value"></span>
+                </div>
+                <label for="xdc-gradient_end_color_source" title="Where the second color of the gradient comes from. Per-character end colors can be set on the character card and in the persona panel.">
+                    End Color Source<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                </label>
+                <select id="xdc-gradient_end_color_source" name="xdc-gradient_end_color_source">
+                    <option value="hue_shift" title="Rotate the hue of the dialogue color.">Hue Shift</option>
+                    <option value="avatar_secondary" title="Use a second color picked from the avatar. Falls back to Hue Shift if the avatar has no distinct second color.">Avatar Secondary Color</option>
+                    <option value="static_color" title="Use the same end color for everyone.">Static Color</option>
+                </select>
+                <div id="xdc-gradient_hue_shift_row">
+                    <label for="xdc-gradient_hue_shift" title="How far to rotate the hue for the end color.">
+                        Hue Shift<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                    </label>
+                    <div class="dc-range-row">
+                        <input type="range" id="xdc-gradient_hue_shift" name="xdc-gradient_hue_shift" min="-180" max="180" step="5">
+                        <span id="xdc-gradient_hue_shift_value" class="dc-range-value"></span>
+                    </div>
+                </div>
+                <div id="xdc-gradient_static_end_color_row">
+                    <label for="xdc-gradient_static_end_color" title="The end color used when 'End Color Source' is 'Static Color'.">
+                        Static End Color<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                    </label>
+                    <div id="xdc-gradient_static_end_color_slot"></div>
+                </div>
             </div>
             <div id="xdc-char_dialogue_settings" class="xdc-extension_block dc-flex-container dc-color-settings-group">
                 <div>
-                    <label for="xdc-char_dialogue_settings_header" title="Dialogue settings for characters.">
-                        <h4 id="xdc-char_dialogue_settings_header" name="xdc-char_dialogue_settings_header">
-                            Character Dialogue Settings<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
-                        </h4>
-                    </label>
+                    <h4 title="Dialogue settings for characters.">
+                        Character Dialogue Settings<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                    </h4>
                 </div>
-                <!-- 'Color Source Dropdown' created dynamically here -->
+                <div id="xdc-char_colorize_source_slot"></div>
                 <br/>
                 <div>
-                    <label for="xdc-char_static_color" title="The static color to use for character dialog if 'Color Source' is set to 'Static Color'.">
+                    <label for="xdc-char_static_color" title="The static color to use for character dialogue if 'Color Source' is set to 'Static Color'.">
                         Static Color<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
                     </label>
-                    <!-- 'Static Color Picker Combo' created dynamically here -->
+                    <div id="xdc-char_static_color_slot"></div>
                 </div>
             </div>
             <div id="xdc-persona_dialogue_settings" class="xdc-extension_block dc-flex-container dc-color-settings-group">
                 <div>
-                    <label for="xdc-persona_dialogue_settings_header" title="Dialogue settings for user personas.">
-                        <h4 id="xdc-persona_dialogue_settings_header" name="xdc-persona_dialogue_settings_header">
-                            Persona Dialogue Settings<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
-                        </h4>
-                    </label>
+                    <h4 title="Dialogue settings for user personas.">
+                        Persona Dialogue Settings<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
+                    </h4>
                 </div>
-                <!-- 'Color Source Dropdown' created dynamically here -->
+                <div id="xdc-persona_colorize_source_slot"></div>
                 <br/>
                 <div>
-                    <label for="xdc-persona_static_color" title="The static color to use for character dialog if 'Color Source' is set to 'Static Color'.">
+                    <label for="xdc-persona_static_color" title="The static color to use for persona dialogue if 'Color Source' is set to 'Static Color'.">
                         Static Color<span class="margin5 fa-solid fa-circle-info opacity50p"></span>
                     </label>
-                    <!-- 'Static Color Picker Combo' created dynamically here -->
+                    <div id="xdc-persona_static_color_slot"></div>
                 </div>
             </div>
         </div>

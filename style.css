@@ -59,3 +59,28 @@
     margin: 4px;
     margin-top: 0; /* Stops settings dropdown from 'jumping'. */
 }
+.dc-range-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.dc-range-row input[type="range"] {
+    flex: 1;
+}
+
+.dc-range-value {
+    min-width: 3.5em;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Used by the 'Animate Text Gradient' option. Paired with a 200%-wide gradient and 'alternate' direction. */
+@keyframes xdc-gradient-pan {
+    from {
+        background-position: 0% 50%;
+    }
+    to {
+        background-position: 100% 50%;
+    }
+}

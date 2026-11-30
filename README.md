@@ -4,6 +4,22 @@ This is a fork of [XanadusWorks/SillyTavern-Dialogue-Colorizer](https://github.c
 
 ## Improvements
 - Assigns character colours to a CSS variable '--character-color' so that it can be used in custom css. Scoped to the .mes element to support group chats.
+- **Gradients (optional):** quoted text, names and chat bubbles can blend each character's color into a second color.
+  - *End Color Source*: hue-shift the dialogue color, pick a second color from the avatar, or use one static color.
+  - Adjustable angle, optional slow animation (respects "reduce motion"), and a per-character / per-persona **Gradient End Color** override next to the existing **Dialogue Color** override.
+- **Name coloring (optional):** color the character/persona name above each message.
+- Color targets are now checkboxes (Quoted Text, Names, Chat Bubbles) so they can be combined freely.
+
+### CSS variables
+Set on every colored `.mes` element, for use in custom CSS:
+
+| Variable | Value |
+| --- | --- |
+| `--character-color` | Dialogue color |
+| `--character-color-2` | Gradient end color |
+| `--character-bubble-color` / `--character-bubble-color-2` | Same colors at the configured chat bubble lightness |
+| `--character-gradient` | `linear-gradient(<angle>, --character-color, --character-color-2)` |
+| `--character-bubble-gradient` | Same, using the bubble colors |
 
 ![image](https://github.com/user-attachments/assets/0dbfd4a9-929a-4393-b436-cf3dc0d1d6cd)
 
