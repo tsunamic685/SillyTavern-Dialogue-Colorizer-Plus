@@ -10,7 +10,7 @@ This is a fork of [XanadusWorks/SillyTavern-Dialogue-Colorizer](https://github.c
   - **Visual gradient editor:** click the bar to add a color, drag markers to move them (or drag them off the bar to remove them), and set each stop's type (*Custom color* or *Dialogue color*), color, position and opacity. *Reverse* and *Space evenly* buttons included.
   - *Shape*: linear, radial or conic, with an adjustable angle.
   - *Colors*: shift the hue of the dialogue color, pick colors from the avatar, or use a custom gradient for everyone.
-- **Animation (optional):** Pan, Flow, Shimmer, Hue Cycle or Pulse, with adjustable duration; can also animate gradient bubbles. Respects "reduce motion".
+- **Animation (optional):** Pan, Flow, Shimmer, Hue Cycle or Pulse, with adjustable duration; can also animate gradient bubbles. Respects "reduce motion". The frame rate is limited (15 FPS by default, adjustable) to reduce GPU usage with blurred themes, especially in Firefox.
 - **Effects:** glow around colored text, bold dialogue.
 - **Readability (optional):** automatically lightens/darkens colors that would be hard to read on your theme background, with an adjustable minimum contrast (4.5:1 = WCAG AA).
 - **Narration tint (optional):** tints *italic* narration outside quotes with a faded version of the character's color.

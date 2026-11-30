@@ -123,6 +123,11 @@ export const AnimationStyle = {
     PULSE: "pulse",
 };
 
+/** Preset animation frame rates; 0 = uncapped (the display's refresh rate). */
+const ANIMATION_FPS_PRESETS = [10, 15, 20, 30, 60, 0];
+const MIN_CUSTOM_ANIMATION_FPS = 5;
+const MAX_CUSTOM_ANIMATION_FPS = 240;
+
 const MIN_AUTO_GRADIENT_COLORS = 2;
 const MAX_AUTO_GRADIENT_COLORS = 6;
 
@@ -195,6 +200,14 @@ const defaultExtSettings = {
         style: AnimationStyle.NONE,
         /** Seconds per cycle. */
         speed: 4,
+        /**
+         * Frame rate cap; one of {@link ANIMATION_FPS_PRESETS} unless `customFps` is set. Every frame of an animation makes
+         * the browser redraw all of SillyTavern's blurred surfaces (especially Firefox), so GPU usage is roughly
+         * proportional to this.
+         */
+        fps: 15,
+        /** Whether `fps` was entered by the user instead of picked from the presets. */
+        customFps: false,
         /** Also animate gradient chat bubbles (Pan and Flow only). */
         bubbles: false,
     },
@@ -218,6 +231,11 @@ let charactersStyleSheet;
 let personasStyleSheet;
 
 //#region Settings
+
+/** @param {number} fps */
+function normalizeCustomFps(fps) {
+    return Math.round(clamp(fps, MIN_CUSTOM_ANIMATION_FPS, MAX_CUSTOM_ANIMATION_FPS, defaultExtSettings.animation.fps));
+}
 
 /**
  * Coerces settings that may have been saved with the wrong type by older versions, and migrates old formats.
@@ -268,6 +286,14 @@ function normalizeSettings() {
         animation.style = AnimationStyle.NONE;
     }
     animation.speed = clamp(Number(animation.speed), 1, 30, defaultExtSettings.animation.speed);
+    animation.fps = Number(animation.fps);
+    animation.customFps = animation.customFps === true;
+    if (animation.customFps) {
+        animation.fps = normalizeCustomFps(animation.fps);
+    }
+    else if (!ANIMATION_FPS_PRESETS.includes(animation.fps)) {
+        animation.fps = defaultExtSettings.animation.fps;
+    }
 
     for (const colorSettings of [extSettings.charColorSettings, extSettings.personaColorSettings]) {
         if (colorSettings.secondaryColorOverrides) {
@@ -687,6 +713,105 @@ const MES_TEXT_SELECTOR = ":is(.mes_text, .xdc-preview-text)";
 const NAME_SELECTOR = ":is(.name_text, .xdc-preview-name)";
 const BUBBLE_SELECTOR = ":is(.bubblechat .mes, .xdc-preview-mes.xdc-preview-bubble)";
 
+/** Bubbles animate slower than text, by this factor. */
+const BUBBLE_DURATION_FACTOR = 2;
+
+/**
+ * The number of frames in one animation cycle, or 0 if the frame rate isn't capped.
+ * Always a multiple of 5, so the moving part of the shimmer (the first 60% of its cycle) also is a whole number of frames.
+ */
+function getAnimationSteps() {
+    const { speed, fps } = extSettings.animation;
+    return fps > 0 ? Math.max(5, Math.round(speed * fps / 5) * 5) : 0;
+}
+
+/** Longest list of eased steps to generate. */
+const MAX_EASED_STEPS = 1200;
+
+/**
+ * Like `steps(steps)`, but with ease-in-out.
+ *
+ * @param {number} steps
+ */
+function easedSteps(steps) {
+    // Only reached by long animations at high frame rates. They move so little per frame that skipping some isn't visible.
+    const count = Math.ceil(steps / Math.ceil(steps / MAX_EASED_STEPS));
+    const round = (/** @type {number} */ value) => Number(value.toFixed(4));
+    const parts = Array.from({ length: count }, (_, i) => {
+        const t = i / (count - 1);
+        return `${round(t * t * (3 - 2 * t))} ${round(i / count * 100)}% ${round((i + 1) / count * 100)}%`;
+    });
+    return `linear(${parts.join(", ")})`;
+}
+
+/**
+ * Variables shared by all characters. Eased steps can be long, so they're not repeated for every character.
+ */
+function getSharedStyleString() {
+    const steps = getAnimationSteps();
+    if (steps === 0 || !CSS.supports("animation-timing-function", "linear(0, 1)")) {
+        return "";
+    }
+    return `
+        :root {
+            --xdc-eased-steps: ${easedSteps(steps)};
+            --xdc-eased-steps-bubbles: ${easedSteps(steps * BUBBLE_DURATION_FACTOR)};
+        }
+    `;
+}
+
+/**
+ * Builds the `animation` value for a style, limited to the configured frame rate.
+ *
+ * All animations use the same frame length regardless of their duration, and start at the same time
+ * ({@link alignAnimationStart}), so they all change on the same frames.
+ *
+ * @param {AnimationStyle} style
+ * @param {object=} options
+ * @param {boolean=} options.bubbles
+ * @returns {string}
+ */
+function getAnimationCss(style, { bubbles = false } = {}) {
+    const factor = bubbles ? BUBBLE_DURATION_FACTOR : 1;
+    const duration = `${extSettings.animation.speed * factor}s`;
+    const steps = getAnimationSteps() * factor;
+    const linear = steps > 0 ? `steps(${steps})` : "linear";
+    const eased = steps > 0 ? `var(${bubbles ? "--xdc-eased-steps-bubbles" : "--xdc-eased-steps"}, ease-in-out)` : "ease-in-out";
+    switch (style) {
+        case AnimationStyle.PAN:
+            return `xdc-gradient-pan ${duration} ${eased} infinite alternate`;
+        case AnimationStyle.FLOW:
+            return `xdc-gradient-flow ${duration} ${linear} infinite`;
+        case AnimationStyle.SHIMMER:
+            // Timing functions apply between keyframes, and the shimmer only moves during the first 60%.
+            return `xdc-shimmer ${duration} ${steps > 0 ? `steps(${Math.round(steps * 0.6)})` : "linear"} infinite`;
+        case AnimationStyle.HUE:
+            return `xdc-hue-cycle ${duration} ${linear} infinite`;
+        case AnimationStyle.PULSE:
+            return `xdc-pulse ${duration} ${eased} infinite alternate`;
+        default:
+            return "none";
+    }
+}
+
+/**
+ * Aligns an animation to the document's timeline. Otherwise messages added at different times would change on different
+ * frames, and together still make the browser redraw at the full frame rate.
+ * Also keeps animations from restarting when a message is re-rendered, like while streaming.
+ *
+ * @param {AnimationEvent} event
+ */
+function alignAnimationStart(event) {
+    if (!event.animationName.startsWith("xdc-") || !(event.target instanceof Element)) {
+        return;
+    }
+    for (const animation of event.target.getAnimations()) {
+        if (animation instanceof CSSAnimation && animation.animationName === event.animationName) {
+            animation.startTime = 0;
+        }
+    }
+}
+
 /**
  * @param {STCharacter} stChar
  * @returns {Promise<string>}
@@ -711,7 +836,6 @@ async function getCharStyleString(stChar) {
     const targets = extSettings.colorizeTargets;
     const { animation: animationSettings, effects } = extSettings;
     const { gradientTargets, animation } = colors;
-    const speed = `${animationSettings.speed}s`;
 
     const colorVariables = colors.stops.slice(1)
         .map((stop, i) => `--character-color-${i + 2}: #${stop.color.toHex()};`)
@@ -796,30 +920,11 @@ async function getCharStyleString(stChar) {
             `;
         }
 
-        /** @type {string?} */
-        let textAnimation = null;
-        switch (animation) {
-            case AnimationStyle.PAN:
-                textAnimation = animatesGradient ? `xdc-gradient-pan ${speed} ease-in-out infinite alternate` : null;
-                break;
-            case AnimationStyle.FLOW:
-                textAnimation = animatesGradient ? `xdc-gradient-flow ${speed} linear infinite` : null;
-                break;
-            case AnimationStyle.SHIMMER:
-                textAnimation = `xdc-shimmer ${speed} linear infinite`;
-                break;
-            case AnimationStyle.HUE:
-                textAnimation = `xdc-hue-cycle ${speed} linear infinite`;
-                break;
-            case AnimationStyle.PULSE:
-                textAnimation = `xdc-pulse ${speed} ease-in-out infinite alternate`;
-                break;
-        }
-        if (textAnimation) {
+        if (animation !== AnimationStyle.NONE && (animatesGradient || !isGradientAnimation)) {
             styleHtml += `
                 @media (prefers-reduced-motion: no-preference) {
                     ${textSelector} {
-                        animation: ${textAnimation};
+                        animation: ${getAnimationCss(animation)};
                     }
                 }
             `;
@@ -852,12 +957,10 @@ async function getCharStyleString(stChar) {
             }
         `;
         if (animateBubbles) {
-            const keyframes = animation === AnimationStyle.PAN ? "xdc-gradient-pan" : "xdc-gradient-flow";
-            const timing = animation === AnimationStyle.PAN ? "ease-in-out infinite alternate" : "linear infinite";
             styleHtml += `
                 @media (prefers-reduced-motion: no-preference) {
                     ${bubbleSelector} {
-                        animation: ${keyframes} ${Number(animationSettings.speed) * 2}s ${timing};
+                        animation: ${getAnimationCss(animation, { bubbles: true })};
                     }
                 }
             `;
@@ -878,7 +981,7 @@ async function buildStyleSheetHtml(charList) {
     // Deduplicate (e.g. the character being edited is also in the chat).
     const unique = [...new Map(charList.filter(Boolean).map(char => [char.uid, char])).values()];
     const stylesHtml = await Promise.all(unique.map(char => getCharStyleString(char)));
-    return stylesHtml.join("");
+    return getSharedStyleString() + stylesHtml.join("");
 }
 
 /**
@@ -1292,6 +1395,7 @@ function updateSettingsVisibility() {
         && (movesGradient(animation.style) || someOverride("animationOverrides", movesGradient));
     show("animation_gradient_hint", movesGradient(animation.style) && !gradientTargets.text && !(gradientTargets.bubbles && animation.bubbles));
     show("animation_options", usesAnimation);
+    show("animation_custom_fps_row", animation.customFps);
     show("animation_bubbles_row", animatesBubbles);
     status("effects", [
         animation.style !== AnimationStyle.NONE ? ANIMATION_STYLE_NAMES[animation.style] : "",
@@ -1364,6 +1468,28 @@ function initializeSettingsUI() {
     fillSelect(/** @type {HTMLSelectElement} */ ($q("#xdc-animation_style")), ANIMATION_STYLE_OPTIONS);
     bindSelect("#xdc-animation_style", () => animation.style, (v) => animation.style = v);
     bindRange("#xdc-animation_speed", () => animation.speed, (v) => animation.speed = v, (v) => `${v}s`);
+    const customFpsInput = /** @type {HTMLInputElement} */ ($q("#xdc-animation_custom_fps"));
+    customFpsInput.min = String(MIN_CUSTOM_ANIMATION_FPS);
+    customFpsInput.max = String(MAX_CUSTOM_ANIMATION_FPS);
+    customFpsInput.value = String(animation.fps);
+    customFpsInput.addEventListener('change', () => {
+        // Anything invalid goes back to the last valid value.
+        if (customFpsInput.value !== "") {
+            animation.fps = normalizeCustomFps(Number(customFpsInput.value));
+        }
+        customFpsInput.value = String(animation.fps);
+        onAnySettingsUpdated();
+    });
+    bindSelect("#xdc-animation_fps", () => animation.customFps ? "custom" : String(animation.fps), (v) => {
+        animation.customFps = v === "custom";
+        if (!animation.customFps) {
+            animation.fps = Number(v);
+            return;
+        }
+        // Start from the preset that was selected; unlimited has no number, so use the highest preset.
+        animation.fps = normalizeCustomFps(animation.fps || Math.max(...ANIMATION_FPS_PRESETS));
+        customFpsInput.value = String(animation.fps);
+    });
     bindCheckbox("#xdc-animation_bubbles", () => animation.bubbles, (v) => animation.bubbles = v);
 
     // AI suggestions
@@ -2036,6 +2162,7 @@ jQuery(async () => {
     const elemStExtensionSettings2 = document.getElementById("extensions_settings2");
     $(elemStExtensionSettings2).append(settingsHtml);
 
+    document.addEventListener("animationstart", alignAnimationStart);
     initializeStyleSheets();
     initializeSettingsUI();
     initializeCharSpecificUI();

@@ -128,6 +128,22 @@
                                 <span id="xdc-animation_speed_value" class="dc-range-value"></span>
                             </div>
                         </div>
+                        <div class="dc-row" title="Lower uses less GPU. Every frame makes the browser redraw SillyTavern's blurred panels, so high frame rates can be demanding, especially in Firefox.">
+                            <label for="xdc-animation_fps">Frame rate</label>
+                            <select id="xdc-animation_fps">
+                                <option value="10">10 FPS (lowest GPU usage)</option>
+                                <option value="15">15 FPS (default)</option>
+                                <option value="20">20 FPS</option>
+                                <option value="30">30 FPS</option>
+                                <option value="60">60 FPS</option>
+                                <option value="0">Unlimited (highest GPU usage)</option>
+                                <option value="custom">Custom</option>
+                            </select>
+                        </div>
+                        <div id="xdc-animation_custom_fps_row" class="dc-row" title="Frames per second. Rounded slightly so that all animations change on the same frames.">
+                            <label for="xdc-animation_custom_fps">Custom FPS</label>
+                            <input type="number" id="xdc-animation_custom_fps" class="text_pole" step="1">
+                        </div>
                         <label id="xdc-animation_bubbles_row" class="checkbox_label" for="xdc-animation_bubbles" title="Pan and Flow only, at half speed.">
                             <input type="checkbox" id="xdc-animation_bubbles">
                             <span>Animate bubble gradients too</span>

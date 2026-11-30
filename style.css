@@ -274,6 +274,12 @@ div.dc-group,
     white-space: nowrap;
 }
 
+/* The character card can stay open all the time, and even one small animation makes the browser keep redrawing all
+   blurred panels. Only animate the sample while its section is open. */
+.dc-char-overrides:not([open]) > summary .xdc-preview-mes q {
+    animation: none !important;
+}
+
 .dc-badge {
     flex: none;
     padding: 0 8px;
