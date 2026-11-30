@@ -56,7 +56,6 @@ export function createDropdownWithLabel(id, optionObjects, labelText, descriptio
     dropdownLabel.innerHTML = labelText;
     if (description) {
         dropdownLabel.title = description;
-        dropdownLabel.innerHTML += `<span class="margin5 fa-solid fa-circle-info opacity50p"></span>`;
     }
 
     const dropdown = document.createElement('select');
@@ -75,6 +74,7 @@ export function createDropdownWithLabel(id, optionObjects, labelText, descriptio
     }
 
     const wrapper = document.createElement('div');
+    wrapper.className = "dc-row";
     wrapper.appendChild(dropdownLabel);
     wrapper.appendChild(dropdown);
     return wrapper;
@@ -83,26 +83,28 @@ export function createDropdownWithLabel(id, optionObjects, labelText, descriptio
 /**
  * 
  * @param {string} id The ID to set on the created elements.
+ * @param {string} labelText Who the colors are for.
  * @param {((event: Event) => void)=} onChangedCallback The 'onchange' callback to add to the dropdown.
  * @returns {HTMLDivElement} The div containing the label and dropdown.
  */
-export function createColorSourceDropdown(id, onChangedCallback) {
+export function createColorSourceDropdown(id, labelText, onChangedCallback) {
     const options = [
         {
-            value: ColorizeSourceType.AVATAR_VIBRANT, 
-            text: "Avatar Vibrant", 
-            description: "Use a vibrant color dynamically calculated from the character's avatar."
+            value: ColorizeSourceType.AVATAR_VIBRANT,
+            text: "From avatar",
+            description: "Use a vibrant color picked from each avatar."
         },
         {
-            value: ColorizeSourceType.STATIC_COLOR, 
-            text: "Static Color", 
-            description: "Use a specified static color."
+            value: ColorizeSourceType.STATIC_COLOR,
+            text: "Same color for all",
+            description: "Use one color for everyone."
         },
         {
-            value: ColorizeSourceType.CHAR_COLOR_OVERRIDE, 
-            text: "Per-Character Only", 
-            description: "Use the default quote color except for characters with a specified override color."},
+            value: ColorizeSourceType.CHAR_COLOR_OVERRIDE,
+            text: "Only ones I set",
+            description: "Use the theme's quote color, except where you've set a color on the card."
+        },
     ];
 
-    return createDropdownWithLabel(id, options, "Color Source", "The source to use for dialogue color.", onChangedCallback);
+    return createDropdownWithLabel(id, options, labelText, "Where dialogue colors come from.", onChangedCallback);
 }

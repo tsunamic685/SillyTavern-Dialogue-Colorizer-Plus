@@ -1,23 +1,200 @@
+/* ---------- Settings layout ---------- */
+
 .dc-flex-container {
     display: flex;
     flex-flow: column nowrap;
-    justify-content: space-evenly;
 }
 
-.dc-small-desc {
-    font-size: smaller;
-    color: darkgray;
-    padding: 0;
-    margin-bottom: 4px;
+.dc-settings {
+    padding-top: 4px;
 }
 
-.dc-radio-desc-inline {
-    padding-left: 2.1em;
+/* So focused controls aren't scrolled underneath the sticky preview. */
+.dc-settings :is(input, select, textarea, summary, .menu_button) {
+    scroll-margin-top: 30vh;
 }
+
+.dc-group {
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-bottom: 6px;
+}
+
+.dc-group h4 {
+    margin: 0;
+}
+
+/* Not on <details>: a flex/grid <details> would break the collapsed state in some browsers. */
+div.dc-group,
+.dc-group-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.dc-group > .dc-group-body {
+    padding-top: 8px;
+}
+
+.dc-group .checkbox_label {
+    margin: 0;
+}
+
+.dc-group > summary,
+.dc-char-overrides > summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    list-style: none;
+}
+
+.dc-group > summary::-webkit-details-marker,
+.dc-char-overrides > summary::-webkit-details-marker {
+    display: none;
+}
+
+.dc-group > summary::before,
+.dc-char-overrides > summary::before {
+    content: "\f054"; /* chevron-right */
+    font-family: "Font Awesome 6 Free", "FontAwesome";
+    font-weight: 900;
+    font-size: 0.7em;
+    width: 1em;
+    flex: none;
+    opacity: 0.6;
+    transition: transform 0.15s;
+}
+
+.dc-group[open] > summary::before,
+.dc-char-overrides[open] > summary::before {
+    transform: rotate(90deg);
+}
+
+.dc-group > summary:focus-visible,
+.dc-char-overrides > summary:focus-visible {
+    outline: 2px solid var(--SmartThemeQuoteColor, #e18a24);
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
+/* What a collapsed section is currently set to. */
+.dc-status {
+    flex: 1;
+    min-width: 0;
+    text-align: right;
+    font-size: 0.85em;
+    opacity: 0.65;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Label on the left, control on the right. */
+.dc-row {
+    display: grid;
+    grid-template-columns: minmax(6.5em, 34%) minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+}
+
+.dc-row > label {
+    margin: 0;
+}
+
+.dc-row select {
+    width: 100%;
+    margin: 0;
+}
+
+.dc-source {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.dc-hint {
+    font-size: 0.85em;
+    line-height: 1.35;
+    opacity: 0.7;
+}
+
+.dc-hint-warn {
+    opacity: 1;
+    padding-left: 8px;
+    border-left: 3px solid var(--SmartThemeQuoteColor, #e18a24);
+}
+
+/* ---------- Toggle chips ---------- */
+
+.dc-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.dc-chip {
+    position: relative;
+    display: inline-flex;
+    margin: 0;
+    cursor: pointer;
+}
+
+/* Still focusable and clickable, just not visible. */
+.dc-chip input[type="checkbox"] {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.dc-chip span {
+    padding: 3px 8px;
+    font-size: 0.9em;
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 999px;
+    opacity: 0.65;
+    user-select: none;
+}
+
+.dc-chip span::before {
+    content: "+";
+    display: inline-block;
+    width: 1em;
+}
+
+.dc-chip input:checked + span {
+    opacity: 1;
+    border-color: var(--SmartThemeQuoteColor, #e18a24);
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 20%, transparent);
+}
+
+.dc-chip input:checked + span::before {
+    content: "✓";
+}
+
+.dc-chip input:focus-visible + span {
+    outline: 2px solid var(--SmartThemeQuoteColor, #e18a24);
+    outline-offset: 2px;
+}
+
+/* ---------- Inputs ---------- */
 
 .dc-color-input-combo {
     display: flex;
     align-items: center;
+    gap: 6px;
+}
+
+.dc-color-input-combo input[type="text"] {
+    flex: 1;
+    min-width: 5em;
+    margin: 0;
 }
 
 .dc-color-picker {
@@ -29,36 +206,30 @@
     width: 150%;
     height: 150%;
     margin: -25%;
+    cursor: pointer;
 }
 
 .dc-color-picker-wrapper {
-    /* display: grid;
-    align-content: center;
-    justify-content: center; */
+    flex: none;
     overflow: hidden;
-    width: 1.5em;
-    height: 1.5em;
-
-    margin: 5px;
+    width: 1.8em;
+    height: 1.8em;
     border: 1px solid gray;
     border-radius: 20%;
 }
 
-.dc-color-picker::-webkit-color-swatch-wrapper, .dc-color-picker::-moz-color-swatch-wrapper {
-	padding: 0;
+.dc-color-picker::-webkit-color-swatch-wrapper {
+    padding: 0;
 }
 
-.dc-color-picker::-webkit-color-swatch, .dc-color-picker::-moz-color-swatch {
-	border: none;
+.dc-color-picker::-webkit-color-swatch {
+    border: none;
 }
 
-.dc-color-settings-group {
-    border: 1px solid #333;
-    border-radius: 4px;
-    padding: 8px;
-    margin: 4px;
-    margin-top: 0; /* Stops settings dropdown from 'jumping'. */
+.dc-color-picker::-moz-color-swatch {
+    border: none;
 }
+
 .dc-range-row {
     display: flex;
     align-items: center;
@@ -67,47 +238,62 @@
 
 .dc-range-row input[type="range"] {
     flex: 1;
+    min-width: 0;
 }
 
 .dc-range-value {
-    min-width: 3.5em;
+    min-width: 3.2em;
     text-align: right;
     font-variant-numeric: tabular-nums;
 }
 
-
-
 .dc-button-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: 6px;
 }
 
-.dc-char-overrides > summary {
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    gap: 0.75em;
+.dc-button-row .menu_button,
+.dc-icon-button.menu_button {
+    width: fit-content;
+    margin: 0;
+}
+
+.dc-icon-button.menu_button {
+    flex: none;
+    padding: 5px 8px;
+}
+
+/* ---------- Per-character panel ---------- */
+
+.dc-char-overrides > summary .xdc-preview-mes {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dc-badge {
+    flex: none;
+    padding: 0 8px;
+    border: 1px solid var(--SmartThemeQuoteColor, #e18a24);
+    border-radius: 999px;
+    font-size: 0.75em;
 }
 
 .dc-char-overrides-content {
-    gap: 6px;
-    padding: 6px 0;
+    gap: 8px;
+    padding: 8px 0;
 }
-
-.dc-char-overrides-content .menu_button {
-    width: fit-content;
-}
-
-
 
 .dc-ai-result {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding: 6px;
-    border: 1px solid #333;
-    border-radius: 4px;
+    gap: 6px;
+    padding: 8px;
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 8px;
 }
 
 .dc-swatches {
@@ -131,6 +317,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 4px;
+    margin-bottom: 4px;
 }
 
 /* ---------- Gradient editor ---------- */
@@ -139,9 +326,9 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    padding: 6px;
-    border: 1px solid #333;
-    border-radius: 4px;
+    padding: 8px;
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 8px;
 }
 
 .dc-ge-bar-wrap {
@@ -251,7 +438,41 @@
     margin: 0;
 }
 
+.dc-ge-controls select {
+    width: auto;
+    padding-right: 22px;
+    margin: 0;
+}
+
+.dc-ge-controls .dc-ge-number {
+    margin: 0;
+}
+
+.dc-ge-color {
+    flex: 1;
+    min-width: 8em;
+}
+
 /* ---------- Previews ---------- */
+
+.dc-preview {
+    position: sticky;
+    /* The scrolling settings panel has padding above the content. */
+    top: -10px;
+    z-index: 2;
+    max-height: 30vh;
+    overflow-y: auto;
+    margin-bottom: 6px;
+    padding: 6px 0;
+    background-color: var(--SmartThemeBlurTintColor, #171717);
+}
+
+/* Opaque, so settings scrolling underneath don't show through translucent themes. */
+@supports (color: rgb(from red r g b / 1)) {
+    .dc-preview {
+        background-color: rgb(from var(--SmartThemeBlurTintColor, #171717) r g b / 1);
+    }
+}
 
 .dc-preview-messages {
     display: flex;

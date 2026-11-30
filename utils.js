@@ -110,7 +110,8 @@ export function getAllRadioButtonsInGroup(groupName) {
 export function linkInputColorTextPicker(picker, textbox, textboxValueProcessor, onSuccess) {
     // Using .addEventListener was not seeming to work correctly, so I swapped to JQuery. 
     // It was probably an error on my part.
-    $(picker).on('change', () => {
+    // 'input' fires while the color dialog is open, so changes show live.
+    $(picker).on('input', () => {
         const pickerValue = picker.value;
         const textValue = convertColorPickerValueToTextValue(pickerValue);
 
@@ -120,7 +121,20 @@ export function linkInputColorTextPicker(picker, textbox, textboxValueProcessor,
         onSuccess(pickerValue);
     });
 
+    $(textbox).on('keydown', (event) => {
+        if (event.key === "Enter") {
+            // Commit the value instead of submitting the form the textbox may be in (e.g. the character card).
+            event.preventDefault();
+            textbox.blur();
+        }
+    });
+
     $(textbox).on('focusout', () => {
+        // Just focusing and leaving the textbox isn't a change.
+        if (textbox.value === (textbox.getAttribute("lastValidValue") ?? "")) {
+            return;
+        }
+
         let textboxValue = textboxValueProcessor(textbox.value);
         if (textboxValue === null) {
             const lastValidValue = textbox.getAttribute("lastValidValue") ?? picker.value;
@@ -146,15 +160,16 @@ export function linkInputColorTextPicker(picker, textbox, textboxValueProcessor,
  * 
  * @param {HTMLElement} elemComboWrapper 
  * @param {string?} hexValue 
+ * @param {string=} fallbackPickerHex Color shown in the swatch when there's no value (the text stays empty).
  */
-export function setInputColorPickerComboValue(elemComboWrapper, hexValue) {
+export function setInputColorPickerComboValue(elemComboWrapper, hexValue, fallbackPickerHex = "#000000") {
     const textInput = /** @type {HTMLInputElement} */ (elemComboWrapper.querySelector(`input[type="text"]`));
     const colorInput =/** @type {HTMLInputElement} */ (elemComboWrapper.querySelector(`input[type="color"]`));
     
     const isValid = ExColor.isValidHexString(hexValue);
     const textValue = isValid ? ExColor.getHexWithHash(hexValue) : "";
     // Color inputs only accept the long '#rrggbb' form; a short '#rgb' value would be silently rejected.
-    const pickerValue = isValid ? '#' + ExColor.hexShortToLong(hexValue) : "#000000";
+    const pickerValue = isValid ? '#' + ExColor.hexShortToLong(hexValue) : fallbackPickerHex;
 
     textInput.value = textValue;
     textInput.setAttribute("lastValidValue", textValue);

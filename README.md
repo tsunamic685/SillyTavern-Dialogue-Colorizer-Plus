@@ -4,17 +4,18 @@ This is a fork of [XanadusWorks/SillyTavern-Dialogue-Colorizer](https://github.c
 
 ## Improvements
 - Assigns character colours to a CSS variable '--character-color' so that it can be used in custom css. Scoped to the .mes element to support group chats.
-- **Live preview:** sample messages for the current chat's characters and your persona at the top of the settings, styled exactly like the chat. The character card / persona panel also shows a live sample.
+- **Live preview:** sample messages for the current chat's characters and your persona stay pinned at the top of the settings, styled exactly like the chat, and update while you drag sliders or pick colors. The character card / persona panel also shows a live sample.
+- **Simple settings panel:** choose where colors come from and what to color; everything else is in collapsible sections that show their current state. Options only appear while they do something.
 - **Gradients (optional)** for quoted text, names and chat bubbles:
-  - **Visual gradient editor:** click the bar to add a color, drag markers to move them (or drag them off the bar to remove them), and set each stop's type (*Custom* or *Dialogue Color*), color, position and opacity. *Reverse* and *Space Evenly* buttons included.
-  - *Type*: linear, radial or conic, with an adjustable angle.
-  - *Colors From*: hue-shift the dialogue color, pick colors from the avatar, or use a custom gradient for everyone.
+  - **Visual gradient editor:** click the bar to add a color, drag markers to move them (or drag them off the bar to remove them), and set each stop's type (*Custom color* or *Dialogue color*), color, position and opacity. *Reverse* and *Space evenly* buttons included.
+  - *Shape*: linear, radial or conic, with an adjustable angle.
+  - *Colors*: shift the hue of the dialogue color, pick colors from the avatar, or use a custom gradient for everyone.
 - **Animation (optional):** Pan, Flow, Shimmer, Hue Cycle or Pulse, with adjustable duration; can also animate gradient bubbles. Respects "reduce motion".
 - **Effects:** glow around colored text, bold dialogue.
-- **Keep Text Readable (optional):** automatically lightens/darkens colors that would be hard to read on your theme background, with an adjustable minimum contrast (4.5:1 = WCAG AA).
+- **Readability (optional):** automatically lightens/darkens colors that would be hard to read on your theme background, with an adjustable minimum contrast (4.5:1 = WCAG AA).
 - **Narration tint (optional):** tints *italic* narration outside quotes with a faded version of the character's color.
-- **Per-character settings:** open **Dialogue Colors** on a character card or in the persona panel to set the dialogue color, whether gradients are used (Default / Off / Text / Chat Bubbles / Both), the animation, and the character's own gradient (edit the shown gradient to customize it; *Use Global Gradient* undoes that).
-- **AI color suggestions:** press **Suggest with AI** in the Dialogue Colors panel. The character's name, description, personality and scenario (or the persona description) are sent to the API you're connected to, and the suggested colors are shown as swatches. Nothing changes until you press **Apply**. The prompt can be edited under *AI Color Suggestions*.
+- **Per-character settings:** open **Dialogue Colors** on a character card or in the persona panel to set the dialogue color, whether gradients are used (Default / Off / Text / Bubbles / both), the animation, and the character's own gradient (edit the shown gradient to customize it; *Use global* undoes that). *Reset all* returns the character to the global settings.
+- **AI color suggestions:** press **Suggest with AI** in the Dialogue Colors panel. The character's name, description, personality and scenario (or the persona description) are sent to the API you're connected to, and the suggested colors are shown as swatches. Nothing changes until you press **Apply**. The prompt can be edited under *AI suggestions*.
 - **Name coloring (optional):** color the character/persona name above each message.
 
 ### Slash commands

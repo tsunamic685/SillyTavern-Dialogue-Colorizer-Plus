@@ -179,7 +179,7 @@ export function createGradientEditor({ id, onChange, dialogueColorHex = "#e18a24
     const typeSelect = document.createElement('select');
     typeSelect.className = "dc-ge-type";
     typeSelect.title = "'Dialogue Color' follows this character's dialogue color, even if that comes from the avatar.";
-    for (const [value, text] of [["custom", "Custom"], [DIALOGUE_COLOR_STOP, "Dialogue Color"]]) {
+    for (const [value, text] of [["custom", "Custom color"], [DIALOGUE_COLOR_STOP, "Dialogue color"]]) {
         const option = document.createElement('option');
         option.value = value;
         option.textContent = text;
@@ -194,26 +194,24 @@ export function createGradientEditor({ id, onChange, dialogueColorHex = "#e18a24
         (hex) => updateSelected({ color: ExColor.getHexWithHash(ExColor.hexShortToLong(hex)).toLowerCase() })
     );
     colorCombo.classList.add("dc-ge-color");
-    // Live preview while the native color dialog is open ('change' only fires when it closes).
-    const colorPicker = /** @type {HTMLInputElement} */ (colorCombo.querySelector('input[type="color"]'));
-    colorPicker.addEventListener('input', () => updateSelected({ color: colorPicker.value }));
 
     const positionInput = createNumberInput("Position", "Where this color sits along the gradient.");
     const opacityInput = createNumberInput("Opacity", "How opaque this color is. Lower values let the background show through.");
 
     const deleteButton = document.createElement('div');
-    deleteButton.className = "menu_button menu_button_icon";
+    deleteButton.className = "menu_button menu_button_icon dc-icon-button";
     deleteButton.title = "Remove the selected color.";
-    deleteButton.innerHTML = `<i class="fa-solid fa-trash-can"></i><span>Delete</span>`;
+    deleteButton.setAttribute("aria-label", deleteButton.title);
+    deleteButton.innerHTML = `<i class="fa-solid fa-trash-can"></i>`;
     deleteButton.addEventListener('click', () => removeStop(selectedIndex));
 
     const typeLabel = document.createElement('label');
     typeLabel.className = "dc-ge-field";
-    typeLabel.append("Type ", typeSelect);
+    typeLabel.append(typeSelect);
 
     const controls = document.createElement('div');
     controls.className = "dc-ge-controls";
-    controls.append(typeLabel, colorCombo, positionInput.label, opacityInput.label, deleteButton);
+    controls.append(typeLabel, colorCombo, positionInput.label, opacityInput.label);
 
     // Whole-gradient actions
     const reverseButton = createActionButton("fa-right-left", "Reverse", "Flip the gradient.", () => {
@@ -221,7 +219,7 @@ export function createGradientEditor({ id, onChange, dialogueColorHex = "#e18a24
         render();
         emitChange();
     });
-    const distributeButton = createActionButton("fa-arrows-left-right-to-line", "Space Evenly", "Spread the colors out evenly, keeping their order.", () => {
+    const distributeButton = createActionButton("fa-arrows-left-right-to-line", "Space evenly", "Spread the colors out evenly, keeping their order.", () => {
         const order = stops.map((stop, index) => ({ stop, index })).sort((a, b) => a.stop.position - b.stop.position);
         const last = Math.max(1, order.length - 1);
         order.forEach(({ stop }, i) => stop.position = Math.round((i / last) * 1000) / 10);
@@ -230,11 +228,11 @@ export function createGradientEditor({ id, onChange, dialogueColorHex = "#e18a24
     });
     const actions = document.createElement('div');
     actions.className = "dc-button-row";
-    actions.append(reverseButton, distributeButton);
+    actions.append(reverseButton, distributeButton, deleteButton);
 
     const hint = document.createElement('small');
-    hint.className = "dc-small-desc";
-    hint.textContent = "Click the bar to add a color. Drag a marker to move it, or drag it away from the bar to remove it.";
+    hint.className = "dc-hint";
+    hint.textContent = "Click the bar to add a color, drag markers to move them.";
 
     element.append(barWrap, controls, actions, hint);
 

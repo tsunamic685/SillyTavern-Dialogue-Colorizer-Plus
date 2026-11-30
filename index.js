@@ -973,6 +973,22 @@ function debounce(fn, delay) {
 }
 
 /**
+ * Returns a function that runs `fn` at most once every `delay` ms, after the call.
+ *
+ * @param {() => void} fn
+ * @param {number} delay
+ */
+function throttle(fn, delay) {
+    let timeout;
+    return () => {
+        timeout ??= setTimeout(() => {
+            timeout = undefined;
+            fn();
+        }, delay);
+    };
+}
+
+/**
  * @param {string} message
  * @param {"error" | "warning" | "success" | "info"} type
  */
@@ -989,23 +1005,30 @@ function notify(message, type) {
 
 async function onCharacterSettingsUpdated() {
     saveSettingsDebounced();
+    updateSettingsVisibility();
     await updateCharactersStyleSheet();
     charOverridesPanel?.updatePreview();
 }
 
 async function onPersonaSettingsUpdated() {
     saveSettingsDebounced();
+    updateSettingsVisibility();
     await updatePersonasStyleSheet();
     personaOverridesPanel?.updatePreview();
 }
 
 async function onAnySettingsUpdated() {
     saveSettingsDebounced();
+    updateSettingsVisibility();
     await Promise.all([updateCharactersStyleSheet(), updatePersonasStyleSheet()]);
+    // The panels show what "Default" currently means, which may have just changed.
     charOverridesPanel?.updatePreview();
     personaOverridesPanel?.updatePreview();
     updateSettingsPreview();
 }
+
+/** For live updates while dragging sliders: runs at most every 50ms, and always once more for the last change. */
+const onAnySettingsUpdatedThrottled = throttle(() => onAnySettingsUpdated(), 50);
 
 const updatePersonasStyleSheetDebounced = debounce(() => updatePersonasStyleSheet(), 250);
 const updateCharactersStyleSheetDebounced = debounce(() => updateCharactersStyleSheet(), 250);
@@ -1110,7 +1133,7 @@ function updateSettingsPreview() {
     const entries = [...getCurrentChatCharacters().slice(0, 3), persona].filter(Boolean);
     if (entries.length === 0) {
         const note = document.createElement('small');
-        note.className = "dc-small-desc";
+        note.className = "dc-hint";
         note.textContent = "Open a chat to preview its characters here.";
         settingsPreviewContainer.replaceChildren(note);
         return;
@@ -1148,17 +1171,20 @@ function initializeStyleSheets() {
 }
 
 /**
- * Creates the 'Color Source' dropdown and 'Static Color' picker for a character type.
+ * Creates the color source dropdown and static color picker for a character type.
  *
  * @param {HTMLElement} container
  * @param {string} idPrefix
+ * @param {string} labelText
  * @param {CharColorSettings} colorSettings
  * @param {() => void} onUpdated
  */
-function initializeCharTypeSettingsUI(container, idPrefix, colorSettings, onUpdated) {
-    const colorSourceDropdown = createColorSourceDropdown(`${idPrefix}_colorize_source`, (changedEvent) => {
+function initializeCharTypeSettingsUI(container, idPrefix, labelText, colorSettings, onUpdated) {
+    const colorSourceDropdown = createColorSourceDropdown(`${idPrefix}_colorize_source`, labelText, (changedEvent) => {
         colorSettings.colorizeSource = /** @type {HTMLSelectElement} */ (changedEvent.target).value;
+        updateVisibility();
         onUpdated();
+        updateSettingsPreview();
     });
     container.querySelector(`#${idPrefix}_colorize_source_slot`).replaceWith(colorSourceDropdown);
     colorSourceDropdown.querySelector('select').value = colorSettings.colorizeSource;
@@ -1170,9 +1196,113 @@ function initializeCharTypeSettingsUI(container, idPrefix, colorSettings, onUpda
             onUpdated();
         }
     );
-    staticColorPickerCombo.querySelector('input[type="text"]').id = `${idPrefix}_static_color`;
-    container.querySelector(`#${idPrefix}_static_color_slot`).replaceWith(staticColorPickerCombo);
+    const staticColorInput = staticColorPickerCombo.querySelector('input[type="text"]');
+    staticColorInput.id = `${idPrefix}_static_color`;
     setInputColorPickerComboValue(staticColorPickerCombo, colorSettings.staticColor);
+
+    const staticColorLabel = document.createElement('label');
+    staticColorLabel.htmlFor = staticColorInput.id;
+    staticColorLabel.textContent = "Color";
+    const staticColorRow = document.createElement('div');
+    staticColorRow.className = "dc-row";
+    staticColorRow.append(staticColorLabel, staticColorPickerCombo);
+    container.querySelector(`#${idPrefix}_static_color_slot`).replaceWith(staticColorRow);
+
+    updateVisibility();
+
+    function updateVisibility() {
+        staticColorRow.classList.toggle("displayNone", colorSettings.colorizeSource !== ColorizeSourceType.STATIC_COLOR);
+    }
+}
+
+/** Colorable parts, for status texts. */
+const GRADIENT_TARGET_NAMES = { text: "Text", bubbles: "Bubbles" };
+
+/**
+ * @param {{ text: boolean, bubbles: boolean }} targets
+ * @returns {string} E.g. "Off" or "Text & Bubbles".
+ */
+function describeGradientTargets(targets) {
+    const names = Object.keys(GRADIENT_TARGET_NAMES).filter(key => targets[key]).map(key => GRADIENT_TARGET_NAMES[key]);
+    return names.join(" & ") || "Off";
+}
+
+/** @returns {{ text: boolean, bubbles: boolean }} */
+function getGlobalGradientTargets() {
+    return { text: !!extSettings.gradient.textEnabled, bubbles: !!extSettings.gradient.bubblesEnabled };
+}
+
+/**
+ * Whether any character or persona overrides a setting, in which case the global options it builds on are still relevant.
+ *
+ * @param {"gradientModeOverrides" | "animationOverrides"} key
+ * @param {(value: string) => boolean} predicate
+ */
+function someOverride(key, predicate) {
+    return [extSettings.charColorSettings, extSettings.personaColorSettings]
+        .some(colorSettings => Object.values(colorSettings[key] ?? {}).some(predicate));
+}
+
+/**
+ * Shows only the settings that currently do something, and updates the summaries of collapsed sections.
+ */
+function updateSettingsVisibility() {
+    const root = document.getElementById("xdc-extension-settings");
+    if (!root) {
+        return;
+    }
+    /**
+     * @param {string} id
+     * @param {boolean} visible
+     */
+    const show = (id, visible) => root.querySelector(`#xdc-${id}`).classList.toggle("displayNone", !visible);
+    /**
+     * @param {string} id
+     * @param {string} text
+     */
+    const status = (id, text) => root.querySelector(`#xdc-${id}_status`).textContent = text;
+
+    const { gradient, animation, effects, readability, colorizeTargets } = extSettings;
+    const colorsBubbles = (colorizeTargets & ColorizeTargetType.BUBBLES) !== 0;
+
+    show("narration_strength_row", (colorizeTargets & ColorizeTargetType.NARRATION) !== 0);
+    show("chat_bubble_color_lightness_row", colorsBubbles);
+    show("bubble_style_hint", colorsBubbles && !document.body.classList.contains("bubblechat"));
+
+    // Characters can use gradients/animations even if they're off globally.
+    const gradientTargets = getGlobalGradientTargets();
+    const usesGradients = gradientTargets.text || gradientTargets.bubbles
+        || someOverride("gradientModeOverrides", mode => mode !== GradientMode.OFF);
+    const usesBubbleGradients = gradientTargets.bubbles
+        || someOverride("gradientModeOverrides", mode => mode === GradientMode.BUBBLES || mode === GradientMode.BOTH);
+    const isCustom = gradient.endColorSource === GradientEndColorSource.CUSTOM;
+    show("gradient_options", usesGradients);
+    show("gradient_bubbles_hint", gradientTargets.bubbles && !colorsBubbles);
+    show("gradient_hue_shift_row", !isCustom);
+    show("gradient_avatar_hint", gradient.endColorSource === GradientEndColorSource.AVATAR_SECONDARY);
+    show("gradient_stop_count_row", !isCustom);
+    show("gradient_custom_row", isCustom);
+    show("gradient_angle_row", gradient.type !== GradientType.RADIAL);
+    status("gradient", describeGradientTargets(gradientTargets));
+
+    const movesGradient = (/** @type {string} */ style) => style === AnimationStyle.PAN || style === AnimationStyle.FLOW;
+    const usesAnimation = animation.style !== AnimationStyle.NONE
+        || someOverride("animationOverrides", style => style !== AnimationStyle.NONE);
+    const animatesBubbles = colorsBubbles && usesBubbleGradients
+        && (movesGradient(animation.style) || someOverride("animationOverrides", movesGradient));
+    show("animation_gradient_hint", movesGradient(animation.style) && !gradientTargets.text && !(gradientTargets.bubbles && animation.bubbles));
+    show("animation_options", usesAnimation);
+    show("animation_bubbles_row", animatesBubbles);
+    status("effects", [
+        animation.style !== AnimationStyle.NONE ? ANIMATION_STYLE_NAMES[animation.style] : "",
+        effects.glow > 0 ? "Glow" : "",
+        effects.bold ? "Bold" : "",
+    ].filter(Boolean).join(", ") || "Off");
+
+    show("readability_min_contrast_row", readability.enabled);
+    status("readability", readability.enabled ? `${readability.minContrast.toFixed(1)}:1` : "Off");
+
+    status("ai", extSettings.ai.prompt ? "Custom prompt" : "");
 }
 
 function initializeSettingsUI() {
@@ -1200,7 +1330,7 @@ function initializeSettingsUI() {
     }
 
     bindRange("#xdc-narration_strength", () => extSettings.narrationStrength, (v) => extSettings.narrationStrength = v, (v) => `${v}%`);
-    bindRange("#xdc-chat_bubble_color_lightness", () => extSettings.chatBubbleLightness, (v) => extSettings.chatBubbleLightness = v, (v) => v.toFixed(2));
+    bindRange("#xdc-chat_bubble_color_lightness", () => extSettings.chatBubbleLightness, (v) => extSettings.chatBubbleLightness = v, (v) => `${Math.round(v * 100)}%`);
 
     // Effects
     const { effects, readability, gradient, animation } = extSettings;
@@ -1214,9 +1344,9 @@ function initializeSettingsUI() {
     // Gradients
     bindCheckbox("#xdc-gradient_text", () => gradient.textEnabled, (v) => gradient.textEnabled = v);
     bindCheckbox("#xdc-gradient_bubbles", () => gradient.bubblesEnabled, (v) => gradient.bubblesEnabled = v);
-    bindSelect("#xdc-gradient_type", () => gradient.type, (v) => gradient.type = v, updateGradientRowsVisibility);
+    bindSelect("#xdc-gradient_type", () => gradient.type, (v) => gradient.type = v);
     bindRange("#xdc-gradient_angle", () => gradient.angle, (v) => gradient.angle = v, (v) => `${v}°`);
-    bindSelect("#xdc-gradient_end_color_source", () => gradient.endColorSource, (v) => gradient.endColorSource = v, updateGradientRowsVisibility);
+    bindSelect("#xdc-gradient_end_color_source", () => gradient.endColorSource, (v) => gradient.endColorSource = v);
     bindRange("#xdc-gradient_hue_shift", () => gradient.hueShift, (v) => gradient.hueShift = v, (v) => `${v > 0 ? "+" : ""}${v}°`);
     bindRange("#xdc-gradient_stop_count", () => gradient.stopCount, (v) => gradient.stopCount = v, (v) => String(v));
 
@@ -1230,17 +1360,8 @@ function initializeSettingsUI() {
     });
     $q("#xdc-gradient_custom_editor_slot").replaceWith(globalGradientEditor.element);
     globalGradientEditor.setStops(gradient.customStops);
-    updateGradientRowsVisibility();
-
-    function updateGradientRowsVisibility() {
-        const isCustom = gradient.endColorSource === GradientEndColorSource.CUSTOM;
-        $q("#xdc-gradient_hue_shift_row").classList.toggle("displayNone", isCustom);
-        $q("#xdc-gradient_stop_count_row").classList.toggle("displayNone", isCustom);
-        $q("#xdc-gradient_custom_row").classList.toggle("displayNone", !isCustom);
-        $q("#xdc-gradient_angle_row").classList.toggle("displayNone", gradient.type === GradientType.RADIAL);
-    }
-
     // Animation
+    fillSelect(/** @type {HTMLSelectElement} */ ($q("#xdc-animation_style")), ANIMATION_STYLE_OPTIONS);
     bindSelect("#xdc-animation_style", () => animation.style, (v) => animation.style = v);
     bindRange("#xdc-animation_speed", () => animation.speed, (v) => animation.speed = v, (v) => `${v}s`);
     bindCheckbox("#xdc-animation_bubbles", () => animation.bubbles, (v) => animation.bubbles = v);
@@ -1255,18 +1376,24 @@ function initializeSettingsUI() {
         if (value === "") {
             elemAiPrompt.value = DEFAULT_AI_PROMPT;
         }
+        updateSettingsVisibility();
         saveSettingsDebounced();
     });
     $q("#xdc-ai_prompt_restore").addEventListener('click', () => {
         extSettings.ai.prompt = "";
         elemAiPrompt.value = DEFAULT_AI_PROMPT;
+        updateSettingsVisibility();
         saveSettingsDebounced();
     });
 
     // Per character type
-    initializeCharTypeSettingsUI($q("#xdc-char_dialogue_settings"), "xdc-char", extSettings.charColorSettings, onCharacterSettingsUpdated);
-    initializeCharTypeSettingsUI($q("#xdc-persona_dialogue_settings"), "xdc-persona", extSettings.personaColorSettings, onPersonaSettingsUpdated);
+    initializeCharTypeSettingsUI($q("#xdc-char_dialogue_settings"), "xdc-char", "Characters", extSettings.charColorSettings, onCharacterSettingsUpdated);
+    initializeCharTypeSettingsUI($q("#xdc-persona_dialogue_settings"), "xdc-persona", "You", extSettings.personaColorSettings, onPersonaSettingsUpdated);
 
+    // The bubble hint depends on the chat style, which can be changed in SillyTavern's own settings.
+    new MutationObserver(updateSettingsVisibility).observe(document.body, { attributeFilter: ["class"] });
+
+    updateSettingsVisibility();
     updateSettingsPreview();
 
     /**
@@ -1287,14 +1414,12 @@ function initializeSettingsUI() {
      * @param {string} selector
      * @param {() => string} getter
      * @param {(value: string) => void} setter
-     * @param {(() => void)=} onChanged
      */
-    function bindSelect(selector, getter, setter, onChanged) {
+    function bindSelect(selector, getter, setter) {
         const select = /** @type {HTMLSelectElement} */ ($q(selector));
         select.value = getter();
         select.addEventListener('change', () => {
             setter(select.value);
-            onChanged?.();
             onAnySettingsUpdated();
         });
     }
@@ -1313,19 +1438,11 @@ function initializeSettingsUI() {
         rangeInput.value = String(getter());
         valueDisplay.textContent = format(getter());
 
-        // Update the label live while dragging, but only rebuild styles once the value is committed.
         rangeInput.addEventListener('input', () => {
-            valueDisplay.textContent = format(Number(rangeInput.value));
-        });
-        rangeInput.addEventListener('change', () => {
             const value = Number(rangeInput.value);
-            if (Number.isNaN(value)) {
-                rangeInput.value = String(getter());
-                return;
-            }
             setter(value);
             valueDisplay.textContent = format(value);
-            onAnySettingsUpdated();
+            onAnySettingsUpdatedThrottled();
         });
     }
 }
@@ -1382,6 +1499,14 @@ const ANIMATION_STYLE_OPTIONS = /** @type {[string, string][]} */ ([
     [AnimationStyle.PULSE, "Pulse (glow)"],
 ]);
 
+/** Short names, without the explanations in parentheses. */
+const ANIMATION_STYLE_NAMES = Object.fromEntries(
+    ANIMATION_STYLE_OPTIONS.map(([style, text]) => [style, text.replace(/ \(.*\)$/, "")])
+);
+
+/** The settings a character or persona can have its own value for. */
+const OVERRIDE_KEYS = /** @type {const} */ (["colorOverrides", "gradientStopOverrides", "gradientModeOverrides", "animationOverrides"]);
+
 /**
  * Creates the collapsible "Dialogue Colors" panel shown on the character card and in the persona panel.
  *
@@ -1398,7 +1523,7 @@ function createCharOverridesPanel(idPrefix, stCharGetter) {
 
     // The summary shows a sample styled by the real style sheets, including gradients and animations.
     const summary = document.createElement('summary');
-    summary.title = "Dialogue colors for this character. These override the global Dialogue Colorizer settings.";
+    summary.title = "Overrides the global Dialogue Colorizer settings.";
     const summaryLabel = document.createElement('span');
     summaryLabel.textContent = "Dialogue Colors";
     const previewMes = document.createElement('span');
@@ -1409,26 +1534,42 @@ function createCharOverridesPanel(idPrefix, stCharGetter) {
     previewQuote.textContent = "“Sample dialogue.”";
     previewText.appendChild(previewQuote);
     previewMes.appendChild(previewText);
-    summary.append(summaryLabel, previewMes);
+    const customBadge = document.createElement('span');
+    customBadge.className = "dc-badge displayNone";
+    customBadge.textContent = "Custom";
+    customBadge.title = "This character has its own color settings.";
+    summary.append(summaryLabel, previewMes, customBadge);
 
     // Dialogue color
     const dialogueColorCombo = createColorTextPickerCombo(
-        (textboxValue) => getTextValidHexOrDefault(textboxValue, ""),
+        // Empty means "use the default"; anything else invalid (null) goes back to the last valid color.
+        (textboxValue) => getTextValidHexOrDefault(textboxValue, textboxValue.trim() === "" ? "" : null),
         (colorValue) => updateShownCharSettings((colorSettings, avatarName) => {
             if (colorValue.length > 0)
                 colorSettings.colorOverrides[avatarName] = colorValue;
             else
                 delete colorSettings.colorOverrides[avatarName];
+            updateCustomState(stCharGetter());
         })
     );
     const dialogueColorInput = dialogueColorCombo.querySelector('input[type="text"]');
     dialogueColorInput.id = `${idPrefix}_color_override_input`;
     dialogueColorInput.setAttribute("placeholder", "Default");
+    const clearColorButton = document.createElement('div');
+    clearColorButton.className = "menu_button menu_button_icon dc-icon-button displayNone";
+    clearColorButton.title = "Use the default color again.";
+    clearColorButton.setAttribute("aria-label", clearColorButton.title);
+    clearColorButton.innerHTML = `<i class="fa-solid fa-rotate-left"></i>`;
+    clearColorButton.addEventListener('click', () => {
+        updateShownCharSettings((colorSettings, avatarName) => delete colorSettings.colorOverrides[avatarName]);
+        refresh(stCharGetter());
+    });
+    dialogueColorCombo.appendChild(clearColorButton);
     const dialogueColorRow = createLabeledRow(
         `${idPrefix}_color_override`,
         dialogueColorInput.id,
-        "Dialogue Color",
-        "The color to use for this character's dialogue (quoted text). Overrides the global setting. Clear it to use the default.",
+        "Color",
+        "The color of this character's dialogue. Leave empty to use the default.",
         dialogueColorCombo
     );
 
@@ -1436,11 +1577,11 @@ function createCharOverridesPanel(idPrefix, stCharGetter) {
     const gradientModeSelect = document.createElement('select');
     gradientModeSelect.id = `${idPrefix}_gradient_mode`;
     fillSelect(gradientModeSelect, [
-        [GradientMode.DEFAULT, "Default (global setting)"],
+        [GradientMode.DEFAULT, "Default"],
         [GradientMode.OFF, "Off"],
         [GradientMode.TEXT, "Text"],
-        [GradientMode.BUBBLES, "Chat Bubbles"],
-        [GradientMode.BOTH, "Text & Chat Bubbles"],
+        [GradientMode.BUBBLES, "Bubbles"],
+        [GradientMode.BOTH, "Text & Bubbles"],
     ]);
     gradientModeSelect.addEventListener('change', () => updateShownCharSettings((colorSettings, avatarName) => {
         if (gradientModeSelect.value === GradientMode.DEFAULT)
@@ -1452,14 +1593,14 @@ function createCharOverridesPanel(idPrefix, stCharGetter) {
         `${idPrefix}_gradient_mode_row`,
         gradientModeSelect.id,
         "Gradient",
-        "Where to use a gradient for this character. 'Default' follows the global Gradients settings.",
+        "Where to use a gradient for this character.",
         gradientModeSelect
     );
 
     // Animation
     const animationSelect = document.createElement('select');
     animationSelect.id = `${idPrefix}_animation`;
-    fillSelect(animationSelect, [[AnimationStyle.DEFAULT, "Default (global setting)"], ...ANIMATION_STYLE_OPTIONS]);
+    fillSelect(animationSelect, [[AnimationStyle.DEFAULT, "Default"], ...ANIMATION_STYLE_OPTIONS]);
     animationSelect.addEventListener('change', () => updateShownCharSettings((colorSettings, avatarName) => {
         if (animationSelect.value === AnimationStyle.DEFAULT)
             delete colorSettings.animationOverrides[avatarName];
@@ -1476,11 +1617,11 @@ function createCharOverridesPanel(idPrefix, stCharGetter) {
 
     // Gradient editor
     const gradientStatus = document.createElement('small');
-    gradientStatus.className = "dc-small-desc";
+    gradientStatus.className = "dc-hint";
     const resetGradientButton = document.createElement('div');
-    resetGradientButton.className = "menu_button menu_button_icon";
+    resetGradientButton.className = "menu_button menu_button_icon dc-icon-button";
     resetGradientButton.title = "Remove this character's own gradient and use the global gradient settings again.";
-    resetGradientButton.innerHTML = `<i class="fa-solid fa-rotate-left"></i><span>Use Global Gradient</span>`;
+    resetGradientButton.innerHTML = `<i class="fa-solid fa-rotate-left"></i><span>Use global</span>`;
     resetGradientButton.addEventListener('click', () => {
         updateShownCharSettings((colorSettings, avatarName) => delete colorSettings.gradientStopOverrides[avatarName]);
         refresh(stCharGetter());
@@ -1490,19 +1631,16 @@ function createCharOverridesPanel(idPrefix, stCharGetter) {
         onChange: (stops) => {
             updateShownCharSettings((colorSettings, avatarName) => colorSettings.gradientStopOverrides[avatarName] = stops);
             updateGradientStatus(true);
+            updateCustomState(stCharGetter());
         },
     });
     const gradientHeader = document.createElement('div');
     gradientHeader.className = "dc-gradient-header";
     gradientHeader.append(gradientStatus, resetGradientButton);
-    const gradientRow = createLabeledRow(
-        `${idPrefix}_gradient_row`,
-        null,
-        "Gradient Colors",
-        "This character's own gradient. Edit it to customize; 'Use Global Gradient' undoes that.",
-        gradientEditor.element
-    );
-    gradientRow.insertBefore(gradientHeader, gradientEditor.element);
+    const gradientRow = document.createElement('div');
+    gradientRow.id = `${idPrefix}_gradient_row`;
+    gradientRow.className = "dc-flex-container";
+    gradientRow.append(gradientHeader, gradientEditor.element);
 
     // AI suggestions
     const aiButton = document.createElement('div');
@@ -1516,13 +1654,27 @@ function createCharOverridesPanel(idPrefix, stCharGetter) {
     aiResult.className = "dc-ai-result displayNone";
     aiButton.addEventListener('click', () => suggestWithAi());
 
-    const aiRow = document.createElement('div');
-    aiRow.className = "dc-flex-container";
-    aiRow.append(aiButton, aiResult);
+    const resetAllButton = document.createElement('div');
+    resetAllButton.id = `${idPrefix}_reset_all`;
+    resetAllButton.className = "menu_button menu_button_icon displayNone";
+    resetAllButton.title = "Remove this character's own color, gradient and animation, and use the global settings.";
+    resetAllButton.innerHTML = `<i class="fa-solid fa-rotate-left"></i><span>Reset all</span>`;
+    resetAllButton.addEventListener('click', () => {
+        updateShownCharSettings((colorSettings, avatarName) => {
+            for (const key of OVERRIDE_KEYS) {
+                delete colorSettings[key][avatarName];
+            }
+        });
+        refresh(stCharGetter());
+    });
+
+    const buttonRow = document.createElement('div');
+    buttonRow.className = "dc-button-row";
+    buttonRow.append(aiButton, resetAllButton);
 
     const content = document.createElement('div');
     content.className = "dc-flex-container dc-char-overrides-content";
-    content.append(dialogueColorRow, gradientModeRow, animationRow, gradientRow, aiRow);
+    content.append(dialogueColorRow, gradientModeRow, gradientRow, animationRow, buttonRow, aiResult);
     details.append(summary, content);
 
     const wrapper = document.createElement('div');
@@ -1550,9 +1702,31 @@ function createCharOverridesPanel(idPrefix, stCharGetter) {
     /** @param {boolean} isCustom */
     function updateGradientStatus(isCustom) {
         gradientStatus.textContent = isCustom
-            ? "Using this character's own gradient."
-            : "Using the global gradient. Edit it to give this character its own.";
+            ? "Own gradient"
+            : "Global gradient. Edit to customize it here.";
         resetGradientButton.classList.toggle("displayNone", !isCustom);
+    }
+
+    /**
+     * Shows what's customized for the character, and what "Default" currently means for it.
+     *
+     * @param {STCharacter?} stChar
+     */
+    function updateCustomState(stChar) {
+        const colorSettings = stChar ? getSettingsForChar(stChar) : null;
+        const hasOverride = (/** @type {string} */ key) => !!colorSettings && Object.hasOwn(colorSettings[key], stChar.avatarName);
+
+        const isCustom = OVERRIDE_KEYS.some(hasOverride);
+        customBadge.classList.toggle("displayNone", !isCustom);
+        resetAllButton.classList.toggle("displayNone", !isCustom);
+        clearColorButton.classList.toggle("displayNone", !hasOverride("colorOverrides"));
+
+        gradientModeSelect.options[0].textContent = `Default (${describeGradientTargets(getGlobalGradientTargets())})`;
+        animationSelect.options[0].textContent = `Default (${ANIMATION_STYLE_NAMES[extSettings.animation.style]})`;
+
+        // The gradient's colors only matter while it's used somewhere.
+        const gradientTargets = stChar ? getCharacterGradientTargets(stChar) : getGlobalGradientTargets();
+        gradientRow.classList.toggle("displayNone", !gradientTargets.text && !gradientTargets.bubbles);
     }
 
     /** @param {STCharacter?} stChar */
@@ -1564,6 +1738,7 @@ function createCharOverridesPanel(idPrefix, stCharGetter) {
         const colorSettings = stChar ? getSettingsForChar(stChar) : null;
         const avatarName = stChar?.avatarName;
         setInputColorPickerComboValue(dialogueColorCombo, colorSettings?.colorOverrides[avatarName]);
+        updateCustomState(stChar);
         gradientModeSelect.value = colorSettings?.gradientModeOverrides[avatarName] ?? GradientMode.DEFAULT;
         animationSelect.value = colorSettings?.animationOverrides[avatarName] ?? AnimationStyle.DEFAULT;
 
@@ -1585,6 +1760,7 @@ function createCharOverridesPanel(idPrefix, stCharGetter) {
     async function updatePreview() {
         const version = ++previewVersion;
         const stChar = stCharGetter();
+        updateCustomState(stChar);
         if (!stChar) {
             return;
         }
@@ -1597,6 +1773,10 @@ function createCharOverridesPanel(idPrefix, stCharGetter) {
                 return;
             }
             gradientEditor.setDialogueColor(`#${dialogueColor.toHex()}`);
+            if (!Object.hasOwn(getSettingsForChar(stChar).colorOverrides, stChar.avatarName)) {
+                // Show the default color in the swatch instead of black.
+                setInputColorPickerComboValue(dialogueColorCombo, null, `#${dialogueColor.toHex()}`);
+            }
             if (stops) {
                 gradientEditor.setStops(stops);
             }
@@ -1658,7 +1838,7 @@ function createCharOverridesPanel(idPrefix, stCharGetter) {
         swatches.appendChild(hexList);
 
         const reason = document.createElement('small');
-        reason.className = "dc-small-desc";
+        reason.className = "dc-hint";
         reason.textContent = suggestion.reason;
 
         const applyButton = document.createElement('div');
@@ -1693,22 +1873,20 @@ function createCharOverridesPanel(idPrefix, stCharGetter) {
 
     /**
      * @param {string} id
-     * @param {string?} inputId
+     * @param {string} inputId
      * @param {string} labelText
      * @param {string} description
      * @param {HTMLElement} control
      */
     function createLabeledRow(id, inputId, labelText, description, control) {
-        const label = document.createElement(inputId ? 'label' : 'span');
-        if (inputId) {
-            /** @type {HTMLLabelElement} */ (label).htmlFor = inputId;
-        }
+        const label = document.createElement('label');
+        label.htmlFor = inputId;
         label.title = description;
-        label.innerHTML = `${labelText}<span class="margin5 fa-solid fa-circle-info opacity50p"></span>`;
+        label.textContent = labelText;
 
         const row = document.createElement('div');
         row.id = id;
-        row.className = "dc-flex-container";
+        row.className = "dc-row";
         row.append(label, control);
         return row;
     }
