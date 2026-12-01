@@ -4,6 +4,7 @@ import { ExColor } from "../src/lib/ExColor.js";
 import { createDefaultStyle, isDefaultStyle, sanitizeStyle } from "../src/style/schema.js";
 import { evenlyBandedStops, evenlySpacedStops, sanitizeStops, toBands, toCssGradient } from "../src/style/stops.js";
 import { createSeparateBubble, resolveColors, resolveGradientStops } from "../src/style/resolve.js";
+import { describeTheme, getMessageBackground, parseCssColor } from "../src/style/theme-colors.js";
 import { ensureContrast } from "../src/style/colors.js";
 import { buildCharacterCss, buildSharedCss, curveTiming, flickerCurve, getCycle } from "../src/style/css.js";
 import { ANIMATIONS, BUBBLE_ANIMATIONS, BUBBLE_EFFECTS, createLayer, EFFECTS, MAX_LAYERS, sanitizeLayers } from "../src/style/layers.js";
@@ -79,7 +80,7 @@ test("readability adjusts text but not bubbles", async () => {
     const style = createDefaultStyle();
     style.color = { source: "custom", custom: "#101030" };
     const background = /** @type {[number, number, number]} */ ([20, 20, 20]);
-    const colors = await resolveColors(style, { getPalette, readability: { background, minContrast: 4.5 } });
+    const colors = await resolveColors(style, { getPalette, readability: { background, showsBubbles: false, minContrast: 4.5 } });
     const { r, g, b } = colors.dialogue.toRgb();
     assert.ok(ExColor.contrastRatio([r, g, b], background) >= 4.5);
     assert.equal(ensureContrast(ExColor.fromHex("#ffffff"), background, 4.5).toHex(), "ffffff");
@@ -324,4 +325,40 @@ test("options stay within what's safe", () => {
             }
         }
     }
+});
+
+test("the background of messages is what's really visible", () => {
+    const color = (value) => parseCssColor(value);
+    const theme = {
+        chatStyle: "flat", text: color("#dddddd"), italics: color("rgba(255, 255, 255, 0.5)"), quotes: color("#e18a24"), underline: color("#bce7cf"), border: color("rgba(0,0,0,.5)"),
+        panels: color("rgba(0, 0, 0, 0.8)"), chat: color("rgba(0, 0, 0, 0)"), userMessage: color("rgba(0, 0, 255, 0.5)"), characterMessage: color("rgba(255, 0, 0, 1)"), wallpaper: color("rgb(200, 200, 200)"),
+    };
+    // Without a tint it's the wallpaper.
+    assert.deepEqual(getMessageBackground(theme, false), [200, 200, 200]);
+    assert.deepEqual(getMessageBackground({ ...theme, chat: color("rgba(0, 0, 0, 0.5)") }, false), [100, 100, 100]);
+    assert.deepEqual(getMessageBackground({ ...theme, chatStyle: "bubbles" }, true), [100, 100, 228]);
+    assert.deepEqual(getMessageBackground({ ...theme, chatStyle: "bubbles" }, false), [255, 0, 0]);
+    // Without one, it's the page: the color of panels, on white.
+    assert.deepEqual(getMessageBackground({ ...theme, wallpaper: null }, false), [51, 51, 51]);
+    assert.deepEqual(getMessageBackground({ ...theme, wallpaper: color("rgba(0, 0, 0, 0)") }, false), [51, 51, 51]);
+    assert.ok(!describeTheme({ ...theme, wallpaper: color("rgba(0, 0, 0, 0)") }, false).includes("wallpaper"));
+
+    assert.match(describeTheme(theme, false), /about #c8c8c8 \(light\), with 100% of a wallpaper/);
+    assert.match(describeTheme({ ...theme, chat: color("#171717") }, false), /about #171717 \(dark\)\. They have no bubbles/);
+    assert.match(describeTheme(theme, false), /spoken lines without a style #e18a24/);
+    assert.deepEqual(parseCssColor("rgba(1, 2, 3, 50%)"), { rgb: [1, 2, 3], alpha: 0.5 });
+    assert.equal(parseCssColor("red"), null);
+});
+
+test("readability considers the character's own bubbles", async () => {
+    const style = createDefaultStyle();
+    style.targets.bubbles = true;
+    Object.assign(style.bubble, { separate: true, color: { source: "custom", custom: "#ffffff" } });
+    const background = /** @type {[number, number, number]} */ ([20, 20, 20]);
+    const contrastOnWhite = async (showsBubbles) => {
+        const { r, g, b } = (await resolveColors(style, { getPalette, readability: { background, showsBubbles, minContrast: 4.5 } })).dialogue.toRgb();
+        return ExColor.contrastRatio([r, g, b], [255, 255, 255]);
+    };
+    assert.ok(await contrastOnWhite(true) >= 4.5);
+    assert.ok(await contrastOnWhite(false) < 4.5);
 });

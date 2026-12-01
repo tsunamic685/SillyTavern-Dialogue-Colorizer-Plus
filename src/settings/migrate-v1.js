@@ -164,12 +164,11 @@ export function migrateV1(v1Settings) {
         return styles;
     };
 
-    const { animation, readability, ai } = v1;
+    const { animation, readability } = v1;
     return {
         core: {
             animation: { fps: animation?.fps, customFps: animation?.customFps },
             readability: { enabled: readability?.enabled, minContrast: readability?.minContrast },
-            ai: { prompt: ai?.prompt, responseLength: ai?.responseLength },
         },
         styles: { character: convert(v1.charColorSettings), persona: convert(v1.personaColorSettings) },
     };

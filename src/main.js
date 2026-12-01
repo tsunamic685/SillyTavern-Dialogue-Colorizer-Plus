@@ -1,4 +1,5 @@
-import { DEFAULT_AI_PROMPT, requestColorSuggestion } from "./ai/suggest.js";
+import { AI_PARTS, AI_STRENGTHS } from "./ai/parts.js";
+import { listModels, requestStyle } from "./ai/request.js";
 import { SettingsStore } from "./settings/store.js";
 import { registerSlashCommands } from "./slash-commands.js";
 import {
@@ -9,13 +10,14 @@ import { FontLoader } from "./st/font-loader.js";
 import { forgetAvatarPalette } from "./st/palettes.js";
 import { CharacterType, STCharacter } from "./st/STCharacter.js";
 import { keepAnimationsAligned, StyleSheets } from "./st/stylesheets.js";
+import { onThemeChanged } from "./st/theme.js";
 import { ColorSource, GradientSource } from "./style/constants.js";
 import { ANIMATIONS, createLayer } from "./style/layers.js";
 import { createDefaultStyle } from "./style/schema.js";
 import { DIALOGUE_COLOR_STOP, evenlySpacedStops, normalizeHex } from "./style/stops.js";
 import { addEntryButtons } from "./ui/entry-buttons.js";
 import { createSettingsPanel } from "./ui/settings-panel.js";
-import { applySuggestion, openStyleEditor, refreshOpenEditor } from "./ui/style-editor.js";
+import { openStyleEditor, refreshOpenEditor } from "./ui/style-editor.js";
 
 const store = new SettingsStore(extension_settings, saveSettingsDebounced);
 const fontLoader = new FontLoader(() => store.core.fonts.google);
@@ -31,18 +33,16 @@ function notify(message, type) {
 
 /**
  * @param {STCharacter} stChar
+ * @param {{ style: import("./style/schema.js").CharacterStyle, request: string, signal?: AbortSignal }} options
+ * @param {Partial<import("./settings/core.js").CoreSettings["ai"]>=} settings Instead of the saved ones.
  */
-function suggestColors(stChar) {
-    return requestColorSuggestion(stChar, {
-        promptTemplate: store.core.ai.prompt || DEFAULT_AI_PROMPT,
-        gradientCount: store.getStyle(stChar).gradient.count - 1,
-        responseLength: store.core.ai.responseLength,
-    });
+function askAi(stChar, { style, request, signal }, settings = {}) {
+    return requestStyle(stChar, { style, request, signal, settings: { ...store.core.ai, ...settings }, fontLoader });
 }
 
 /** @param {STCharacter} stChar */
 function openEditor(stChar) {
-    openStyleEditor(stChar, { store, styleSheets, fontLoader, suggestColors, notify }).catch(error => {
+    openStyleEditor(stChar, { store, styleSheets, fontLoader, requestStyle: askAi, notify }).catch(error => {
         console.error("[XDC] The editor failed.", error);
         notify(`The editor couldn't be opened: ${error?.message ?? error}`, "error");
     });
@@ -157,9 +157,38 @@ const slashCommandApi = {
     setAnimation(/** @type {STCharacter} */ stChar, /** @type {string} */ name) {
         store.updateStyle(stChar, style => style.animations = Object.hasOwn(ANIMATIONS, name) ? [createLayer(ANIMATIONS, name)] : []);
     },
-    suggest: suggestColors,
-    applySuggestion(/** @type {STCharacter} */ stChar, /** @type {any} */ suggestion) {
-        store.updateStyle(stChar, style => applySuggestion(style, suggestion));
+    aiParts: Object.keys(AI_PARTS),
+    aiStrengths: Object.keys(AI_STRENGTHS),
+    /** Unknown names throw, so a typo can't let the AI change more than wanted. */
+    async suggest(/** @type {STCharacter} */ stChar, /** @type {{ request: string, parts?: string, strength?: string, model?: string, apply: boolean }} */ { request, parts, strength, model, apply }) {
+        /** @type {Partial<import("./settings/core.js").CoreSettings["ai"]>} */
+        const settings = {};
+        if (parts) {
+            settings.parts = parts.toLowerCase().split(/[\s,]+/).filter(Boolean);
+            const unknown = settings.parts.find(part => !Object.hasOwn(AI_PARTS, part));
+            if (unknown !== undefined || settings.parts.length === 0) {
+                throw new Error(`Unknown part '${unknown ?? parts}'. Use some of: ${Object.keys(AI_PARTS).join(", ")}.`);
+            }
+        }
+        if (strength) {
+            if (!Object.hasOwn(AI_STRENGTHS, strength)) {
+                throw new Error(`Unknown strength '${strength}'. Use one of: ${Object.keys(AI_STRENGTHS).join(", ")}.`);
+            }
+            settings.strength = strength;
+        }
+        if (model) {
+            const wanted = model.toLowerCase();
+            const found = listModels().find(({ id, name }) => id === model || name.toLowerCase() === wanted || name.toLowerCase().startsWith(`${wanted} (`));
+            if (!found) {
+                throw new Error(`There's no connection profile named '${model}'.`);
+            }
+            settings.model = found.id;
+        }
+        const { style, reason, ignored, adjusted } = await askAi(stChar, { style: store.getStyle(stChar), request }, settings);
+        if (apply) {
+            store.setStyle(stChar, style);
+        }
+        return { reason, ignored, adjusted, style };
     },
 };
 
@@ -193,6 +222,12 @@ function registerEvents() {
     fontLoader.theme.onChanged(() => {
         styleSheets.schedule(undefined, 250);
         refreshOpenEditor();
+    });
+    // Readable colors depend on the theme.
+    onThemeChanged(() => {
+        if (store.core.readability.enabled) {
+            styleSheets.schedule(undefined, 250);
+        }
     });
     store.onCoreChanged(() => {
         styleSheets.schedule();

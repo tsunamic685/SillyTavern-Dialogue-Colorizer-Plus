@@ -2,7 +2,6 @@ import { ColorSource, FontSource, GradientSource, GradientType, MAX_GRADIENT_COL
 import { ANIMATIONS, BUBBLE_ANIMATIONS, BUBBLE_EFFECTS, EFFECTS } from "../style/layers.js";
 import { createDefaultBubble, createDefaultStyle, toFontFamily, isDefaultStyle, stylesEqual } from "../style/schema.js";
 import { createSeparateBubble, getBubblePalette, resolveDialogueColor, resolveGradientStops } from "../style/resolve.js";
-import { evenlySpacedStops, DIALOGUE_COLOR_STOP } from "../style/stops.js";
 import { ExColor } from "../lib/ExColor.js";
 import { DEFAULT_COLOR_HEX } from "../style/constants.js";
 import { Popup, POPUP_RESULT, POPUP_TYPE } from "../st/host.js";
@@ -11,6 +10,9 @@ import { getAvatarPalette } from "../st/palettes.js";
 import { STCharacter } from "../st/STCharacter.js";
 import { colorFields, createButton, createCheckbox, createColorInput, createRange, createRow, createSelect, h, uniqueId } from "./controls.js";
 import { COMMON_FONTS, guessFallback } from "../fonts/fallbacks.js";
+import { AI_PARTS, AI_STRENGTHS } from "../ai/parts.js";
+import { listModels } from "../ai/request.js";
+import { AiSession } from "./ai-session.js";
 import { createFontPicker } from "./font-picker.js";
 import { createGradientEditor } from "./gradient-editor.js";
 import { createLayerList } from "./layer-list.js";
@@ -18,7 +20,6 @@ import { createReference } from "./reference.js";
 
 /**
  * @typedef {import("../style/schema.js").CharacterStyle} CharacterStyle
- * @typedef {import("../ai/suggest.js").ColorSuggestion} ColorSuggestion
  * @typedef {import("./controls.js").Control} Control
  */
 
@@ -29,7 +30,7 @@ import { createReference } from "./reference.js";
  * @property {import("../settings/store.js").SettingsStore} store
  * @property {import("../st/stylesheets.js").StyleSheets} styleSheets
  * @property {import("../st/font-loader.js").FontLoader} fontLoader
- * @property {(stChar: STCharacter) => Promise<ColorSuggestion>} suggestColors
+ * @property {(stChar: STCharacter, options: { style: CharacterStyle, request: string, signal: AbortSignal }) => Promise<import("../ai/parse.js").StyleProposal>} requestStyle
  * @property {(message: string, type: "error" | "warning" | "success" | "info") => void} notify
  */
 
@@ -37,20 +38,6 @@ import { createReference } from "./reference.js";
 let lastTab = "color";
 /** @type {StyleEditor?} */
 let openEditor = null;
-
-/**
- * Uses an AI suggestion as a style's dialogue color and gradient. Whether the gradient is used isn't changed.
- *
- * @param {CharacterStyle} style
- * @param {{ dialogue: string, gradient: string[] }} suggestion
- */
-export function applySuggestion(style, suggestion) {
-    style.color = { source: ColorSource.CUSTOM, custom: suggestion.dialogue };
-    if (suggestion.gradient.length > 0) {
-        style.gradient.source = GradientSource.CUSTOM;
-        style.gradient.stops = evenlySpacedStops([DIALOGUE_COLOR_STOP, ...suggestion.gradient]);
-    }
-}
 
 /**
  * Opens the editor for a character or persona. Changes apply as they're made.
@@ -111,8 +98,13 @@ class StyleEditor {
     #reference;
     /** The color field that was used last. @type {Element?} */
     #colorField = null;
+    /** @type {AiSession} */
+    #ai;
     #aiResult = h("div", { class: "dc-ai-result" });
-    #aiBusy = false;
+    /** Shown on every tab while a style from the AI isn't saved. */
+    #pendingBar = h("div", { class: "dc-pending" });
+    /** A running request. @type {AbortController?} */
+    #aiRequest = null;
 
     /**
      * @param {STCharacter} stChar
@@ -123,7 +115,7 @@ class StyleEditor {
         this.#services = services;
         this.#style = services.store.getStyle(stChar);
         this.#initial = structuredClone(this.#style);
-        this.#aiResult.hidden = true;
+        this.#ai = new AiSession(this.#style);
 
         this.#parts = {
             text: this.#createPartControls(style => style, "Dialogue color"),
@@ -134,7 +126,10 @@ class StyleEditor {
             stChar, getTarget: () => this.#getColorField()?.label ?? (this.#part === "bubbles" ? "Bubble color" : "Dialogue color"),
             onPick: hex => this.#pickColor(hex),
         });
-        this.#undoButton = createButton("fa-rotate-left", "Undo changes", "Go back to how it was when you opened the editor.", () => this.#replace(this.#initial));
+        this.#undoButton = createButton("fa-rotate-left", "Undo changes", "Go back to how it was when you opened the editor.", () => {
+            this.#discardAi();
+            this.#replace(this.#initial);
+        });
         this.#resetButton = createButton("fa-eraser", "Reset", "Reset everything to the default: the avatar's color on dialogue, and nothing else. Asks first.", () => this.#reset());
     }
 
@@ -164,8 +159,8 @@ class StyleEditor {
         const { store, styleSheets } = this.#services;
         const stopListening = store.onStyleChanged(({ character, origin }) => {
             if (character.uid === this.#stChar.uid && origin !== this) {
-                this.#style = store.getStyle(this.#stChar);
-                this.refresh();
+                this.#ai.apply(store.getStyle(this.#stChar));
+                this.#discardAi();
             }
         });
         styleSheets.editedCharacter = this.#stChar;
@@ -174,6 +169,7 @@ class StyleEditor {
         try {
             const popup = new Popup(this.#createContent(), POPUP_TYPE.TEXT, "", {
                 okButton: "Done", wide: true, large: false, allowVerticalScrolling: true, leftAlign: true,
+                onClosing: () => this.#confirmClosing(),
             });
             popup.dlg.classList.add("dc-editor-popup");
             this.refresh();
@@ -181,6 +177,8 @@ class StyleEditor {
         }
         finally {
             this.#closed = true;
+            this.#aiRequest?.abort();
+            this.#showPreview(null);
             this.#reference.destroy();
             stopListening();
             styleSheets.editedCharacter = null;
@@ -194,9 +192,70 @@ class StyleEditor {
         if (this.#closed) {
             return;
         }
+        const isPending = this.#ai.isPending;
         update(this.#style);
-        this.#services.store.setStyle(this.#stChar, this.#style, this);
+        this.#ai.tweak(this.#style);
+        if (isPending) {
+            // Not saved before it's applied.
+            this.#showPreview(this.#style);
+        }
+        else {
+            this.#ai.apply(this.#style);
+            this.#services.store.setStyle(this.#stChar, this.#style, this);
+        }
         this.refresh();
+    }
+
+    /** @param {CharacterStyle?} style Shown without saving it; `null` shows the saved style again. */
+    #showPreview(style) {
+        const { styleSheets } = this.#services;
+        styleSheets.preview = style && { uid: this.#stChar.uid, style: structuredClone(style) };
+        styleSheets.schedule(this.#stChar.type);
+    }
+
+    /** Shows the AI's current version. */
+    #showAiVersion() {
+        if (this.#ai.current) {
+            this.#style = structuredClone(this.#ai.current.style);
+        }
+        this.#showPreview(this.#ai.isPending ? this.#style : null);
+        this.refresh();
+    }
+
+    #applyAi() {
+        const style = structuredClone(this.#style);
+        this.#ai.apply(style);
+        this.#showPreview(null);
+        this.#services.store.setStyle(this.#stChar, style, this);
+        this.refresh();
+    }
+
+    #discardAi() {
+        this.#ai.discard();
+        this.#style = structuredClone(this.#ai.applied);
+        this.#showPreview(null);
+        this.refresh();
+    }
+
+    /** @returns {Promise<boolean>} Whether the editor can be closed. */
+    async #confirmClosing() {
+        if (!this.#ai.isPending) {
+            return true;
+        }
+        const popup = new Popup(h("div", {}, h("h3", {}, "Apply the AI's changes?"), h("p", {}, "They're only previewed so far.")), POPUP_TYPE.CONFIRM, "", {
+            okButton: "Apply", cancelButton: "Discard",
+        });
+        popup.dlg.classList.add("dc-apply-popup");
+        const result = await popup.show();
+        if (result === POPUP_RESULT.AFFIRMATIVE) {
+            this.#applyAi();
+            return true;
+        }
+        if (result === POPUP_RESULT.NEGATIVE) {
+            this.#discardAi();
+            return true;
+        }
+        return false;
     }
 
     /** @param {CharacterStyle} style */
@@ -216,6 +275,7 @@ class StyleEditor {
         popup.dlg.classList.add("dc-reset-popup");
         if (await popup.show() === POPUP_RESULT.AFFIRMATIVE) {
             this.#part = "text";
+            this.#discardAi();
             this.#replace(createDefaultStyle());
         }
     }
@@ -229,6 +289,7 @@ class StyleEditor {
         }
         this.#updateVisibility();
         this.#reference.refresh();
+        this.#refreshAi();
         this.#parts.text.colorInput.set(this.#style.color.custom);
         this.#parts.bubbles.colorInput.set(this.#style.bubble.color.custom);
 
@@ -377,7 +438,7 @@ class StyleEditor {
             h("div", { class: "dc-editor-header" },
                 avatar, h("h3", { class: "dc-editor-title" }, name), this.#badge,
                 h("div", { class: "dc-button-row dc-editor-actions" }, this.#createCopySelect(), this.#reference.button, this.#undoButton, this.#resetButton)),
-            h("div", { class: "dc-preview" }, this.#previewMessage, this.#reference.panel),
+            h("div", { class: "dc-preview" }, this.#previewMessage, this.#pendingBar, this.#reference.panel),
             tabList,
             this.#when(this.#createPartSwitch(), () => this.#hasParts() && lastTab !== "ai" && lastTab !== "font"),
             ...tabs.map(([, , , panel]) => panel));
@@ -822,64 +883,148 @@ class StyleEditor {
     }
 
     #createAiTab() {
-        const button = createButton("fa-wand-magic-sparkles", "Suggest colors",
-            "Ask your connected AI to suggest colors. Nothing changes until you press Apply.", () => this.#suggest(button));
-        return this.#panel(
-            this.#hint("Sends the name, description, personality and scenario (or the persona description) to the API you're connected to. Nothing changes until you press ", h("b", {}, "Apply"), "."),
-            h("div", { class: "dc-button-row" }, button),
-            this.#aiResult,
-        );
+        const { store, notify } = this.#services;
+        const settings = () => store.core.ai;
+        const part = (/** @type {string} */ key, /** @type {string} */ label) => this.#add(createCheckbox({
+            label, chip: true, get: () => settings().parts.includes(key),
+            set: (value) => {
+                const parts = Object.keys(AI_PARTS).filter(other => other === key ? value : settings().parts.includes(other));
+                if (parts.length === 0) {
+                    notify("The AI has to be allowed to change something.", "warning");
+                }
+                else {
+                    settings().parts = parts;
+                }
+                store.saveCore();
+                this.refresh();
+            },
+        }));
+
+        const modelId = uniqueId();
+        const model = h("select", { id: modelId, class: "text_pole" });
+        const fillModels = () => {
+            const models = listModels();
+            const isGone = !models.some(({ id }) => id === settings().model);
+            model.replaceChildren(...models.map(({ id, name }) => h("option", { value: id }, name)),
+                ...(isGone ? [h("option", { value: settings().model }, "(deleted profile)")] : []));
+            model.value = settings().model;
+        };
+        model.addEventListener("change", () => {
+            settings().model = model.value;
+            store.saveCore();
+        });
+        fillModels();
+
+        const requestId = uniqueId();
+        const request = h("textarea", {
+            id: requestId, class: "text_pole textarea_compact dc-ai-request", rows: 2,
+            placeholder: "Optional. For example: make it colder and spookier. Leave empty to let the AI design a style from the description.",
+        });
+        const ask = () => this.#askAi(request.value.trim());
+        const send = createButton("fa-wand-magic-sparkles", "Ask AI", "Nothing is saved until you press Apply.", ask);
+        const cancel = createButton("fa-stop", "Cancel", "", () => this.#aiRequest?.abort());
+        const busy = h("span", { class: "dc-hint" }, h("i", { class: "fa-solid fa-spinner fa-spin" }), " Asking AI…");
+        request.addEventListener("keydown", (event) => {
+            if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+                event.preventDefault();
+                ask();
+            }
+        });
+
+        return this.#panel(h("div", { class: "dc-group-body" },
+            createRow("Model", "The connection you're using, or one of your connection profiles. Your own connection isn't switched.", modelId, model),
+            h("div", { class: "dc-row", title: "Anything else stays exactly as it is, whatever the AI does." }, h("label", {}, "May change"),
+                h("div", { class: "dc-chips" }, ...Object.entries(AI_PARTS).map(([key, label]) => part(key, label)))),
+            this.#add(createSelect({
+                label: "How much", title: "Only a wish: how closely it's followed depends on the model.",
+                options: Object.entries(AI_STRENGTHS).map(([key, { label }]) => /** @type {[string, string]} */ ([key, label])),
+                get: () => settings().strength,
+                set: (value) => {
+                    settings().strength = value;
+                    store.saveCore();
+                },
+            })),
+            h("label", { for: requestId }, "Request"),
+            request,
+            h("div", { class: "dc-button-row" },
+                this.#when(send, () => this.#aiRequest === null), this.#when(busy, () => this.#aiRequest !== null), this.#when(cancel, () => this.#aiRequest !== null)),
+            this.#when(this.#aiResult, () => this.#ai.versions.length > 0),
+            this.#hint("Sends the name, description, personality and scenario (or the persona description), the current style and your theme's colors to the chosen model. To make more models available here, save them as connection profiles."),
+        ));
     }
 
-    /** @param {HTMLElement} button */
-    async #suggest(button) {
-        if (this.#aiBusy) {
+    /** @param {string} request */
+    async #askAi(request) {
+        if (this.#aiRequest) {
             return;
         }
-        this.#aiBusy = true;
-        const icon = /** @type {HTMLElement} */ (button.querySelector("i"));
-        const text = /** @type {HTMLElement} */ (button.querySelector("span"));
-        button.classList.add("disabled");
-        icon.className = "fa-solid fa-spinner fa-spin";
-        text.textContent = "Asking AI…";
+        const controller = new AbortController();
+        this.#aiRequest = controller;
+        this.refresh();
+        const before = structuredClone(this.#style);
         try {
-            this.#showSuggestion(await this.#services.suggestColors(this.#stChar));
+            const proposal = await this.#services.requestStyle(this.#stChar, { style: before, request, signal: controller.signal });
+            if (!controller.signal.aborted && !this.#closed) {
+                this.#ai.add({ ...proposal, request }, before);
+                this.#showAiVersion();
+            }
         }
         catch (error) {
-            console.error("[XDC] AI color suggestion failed.", error);
-            this.#services.notify(`Couldn't get a color suggestion: ${error?.message ?? error}`, "error");
+            // Stopping can show up as any kind of error.
+            if (!controller.signal.aborted) {
+                console.error("[XDC] The AI request failed.", error);
+                this.#services.notify(`The AI couldn't change the style: ${error?.cause?.message ?? error?.message ?? error}`, "error");
+            }
         }
         finally {
-            this.#aiBusy = false;
-            button.classList.remove("disabled");
-            icon.className = "fa-solid fa-wand-magic-sparkles";
-            text.textContent = "Suggest colors";
+            this.#aiRequest = null;
+            if (!this.#closed) {
+                this.refresh();
+            }
         }
     }
 
-    /** @param {ColorSuggestion} suggestion */
-    #showSuggestion(suggestion) {
-        const colors = [suggestion.dialogue, ...suggestion.gradient];
-        const dismiss = () => {
+    #refreshAi() {
+        const { current, versions, index, isPending } = this.#ai;
+        this.#pendingBar.hidden = !isPending;
+        const createApply = () => createButton("fa-check", "Apply", "Save this style.", () => this.#applyAi());
+        const createDiscard = () => createButton("fa-xmark", "Discard", "Go back to the saved style.", () => this.#discardAi());
+        this.#pendingBar.replaceChildren(
+            h("span", {}, h("i", { class: "fa-solid fa-wand-magic-sparkles" }), " AI preview, not saved."),
+            h("div", { class: "dc-button-row" }, createApply(), createDiscard()));
+        if (!current) {
             this.#aiResult.replaceChildren();
-            this.#aiResult.hidden = true;
+            return;
+        }
+
+        const step = (/** @type {number} */ offset, /** @type {string} */ icon, /** @type {string} */ title) => {
+            const button = createButton(icon, "", title, () => {
+                this.#ai.step(offset);
+                this.#showAiVersion();
+            });
+            button.classList.toggle("disabled", !versions[index + offset]);
+            return button;
         };
-        const swatches = colors.map(hex => {
-            const swatch = h("span", { class: "dc-swatch", title: hex });
-            swatch.style.backgroundColor = hex;
-            return swatch;
-        });
+        const tryAgain = () => {
+            const { request } = current;
+            this.#ai.step(-1);
+            this.#showAiVersion();
+            this.#askAi(request);
+        };
         this.#aiResult.replaceChildren(
-            h("div", { class: "dc-swatches" }, ...swatches, h("code", {}, colors.join(" → "))),
-            ...(suggestion.reason ? [this.#hint(suggestion.reason)] : []),
+            h("div", { class: "dc-ai-versions" },
+                step(-1, "fa-chevron-left", "Earlier version"),
+                h("b", {}, index === 0 ? "Before the AI" : `Version ${index} of ${versions.length - 1}`),
+                step(1, "fa-chevron-right", "Later version"),
+                h("span", { class: "dc-hint" }, isPending ? "not saved" : "saved")),
+            ...(current.request ? [this.#hint(h("b", {}, "Request: "), current.request)] : []),
+            ...(current.reason ? [h("div", {}, current.reason)] : []),
+            ...(current.adjusted.length > 0 ? [this.#hint(`Made readable on the background: ${current.adjusted.join(", ")}.`)] : []),
+            ...(current.ignored.length > 0 ? [this.#warning(`Ignored: ${current.ignored.join(", ")}.`)] : []),
             h("div", { class: "dc-button-row" },
-                createButton("fa-check", "Apply", "Use these as the color and gradient colors.", () => {
-                    this.#change(style => applySuggestion(style, suggestion));
-                    dismiss();
-                }),
-                createButton("fa-xmark", "Dismiss", "", dismiss)),
+                ...(isPending ? [createApply(), createDiscard()] : []),
+                ...(index > 0 && !this.#aiRequest ? [createButton("fa-rotate-right", "Try again", "Ask for another version, with the same request and starting point.", tryAgain)] : [])),
         );
-        this.#aiResult.hidden = false;
     }
 
     //#endregion Content

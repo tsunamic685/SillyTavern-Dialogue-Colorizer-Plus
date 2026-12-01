@@ -269,11 +269,29 @@ div.dc-group,
     border-radius: 8px;
 }
 
-.dc-swatches {
+.dc-ai-request.text_pole {
+    margin: 0;
+    resize: vertical;
+}
+
+.dc-ai-versions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px;
+    gap: 8px;
+}
+
+.dc-pending {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 8px;
+    padding: 4px 10px;
+    border: 1px solid var(--SmartThemeQuoteColor, #e18a24);
+    border-radius: 8px;
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 15%, transparent);
 }
 
 .dc-swatch {
@@ -856,6 +874,7 @@ div.dc-group,
 
 .dc-tab-panel[hidden],
 .dc-reference[hidden],
+.dc-pending[hidden],
 .dc-ai-result[hidden] {
     display: none;
 }

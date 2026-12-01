@@ -15,8 +15,9 @@ import { getContext } from "./st/host.js";
  * @property {(stChar: STCharacter) => string} getGradientColors Space-separated override colors, or "" if none.
  * @property {(stChar: STCharacter, mode: string) => void} setGradientMode
  * @property {(stChar: STCharacter, style: string) => void} setAnimation
- * @property {(stChar: STCharacter) => Promise<{ dialogue: string, gradient: string[], reason: string }>} suggest
- * @property {(stChar: STCharacter, suggestion: { dialogue: string, gradient: string[] }) => void} applySuggestion
+ * @property {(stChar: STCharacter, options: { request: string, parts?: string, strength?: string, model?: string, apply: boolean }) => Promise<any>} suggest
+ * @property {string[]} aiParts
+ * @property {string[]} aiStrengths
  * @property {string[]} gradientModes
  * @property {string[]} animationStyles
  */
@@ -168,27 +169,53 @@ export function registerSlashCommands(api) {
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: "dc-suggest",
         helpString: `
-            <div>Asks the connected AI to suggest colors for a character from its description (Dialogue Colorizer).</div>
-            <div>Returns the suggestion as JSON. Add <code>apply=true</code> to use the colors straight away.</div>
-            <div><strong>Example:</strong> <pre><code>/dc-suggest for=Alice apply=true</code></pre></div>`,
+            <div>Asks an AI to design or revise a character's style (Dialogue Colorizer).</div>
+            <div>Say what you want, or nothing to let the AI design a style from the character's description. Returns the result as JSON. Add <code>apply=true</code> to use it straight away.</div>
+            <div>Without <code>parts</code>, <code>strength</code> and <code>model</code>, the choices in the editor's AI tab are used.</div>
+            <div><strong>Examples:</strong>
+                <ul>
+                    <li><pre><code>/dc-suggest for=Alice apply=true</code></pre></li>
+                    <li><pre><code>/dc-suggest parts=colors,gradient strength=subtle make it colder</code></pre></li>
+                </ul>
+            </div>`,
         namedArgumentList: [
             forArgument(),
             SlashCommandNamedArgument.fromProps({
+                name: "parts",
+                description: `What the AI may change, separated by commas: ${api.aiParts.join(", ")}.`,
+                typeList: [ARGUMENT_TYPE.STRING],
+            }),
+            SlashCommandNamedArgument.fromProps({
+                name: "strength",
+                description: "How much the AI is asked to change (auto = the AI decides).",
+                typeList: [ARGUMENT_TYPE.STRING],
+                enumList: api.aiStrengths,
+            }),
+            SlashCommandNamedArgument.fromProps({
+                name: "model",
+                description: "Name of a connection profile.",
+                typeList: [ARGUMENT_TYPE.STRING],
+            }),
+            SlashCommandNamedArgument.fromProps({
                 name: "apply",
-                description: "Apply the suggested colors.",
+                description: "Use the style.",
                 typeList: [ARGUMENT_TYPE.BOOLEAN],
                 defaultValue: "false",
                 enumList: ["true", "false"],
             }),
         ],
-        returns: "The suggestion as JSON: {\"dialogue\": \"#rrggbb\", \"gradient\": [...], \"reason\": \"...\"}.",
-        callback: safe(async (args) => {
+        unnamedArgumentList: [
+            SlashCommandArgument.fromProps({
+                description: "What to change.",
+                typeList: [ARGUMENT_TYPE.STRING],
+                isRequired: false,
+            }),
+        ],
+        returns: "JSON: {\"reason\": \"...\", \"ignored\": [...], \"adjusted\": [...], \"style\": {...}}.",
+        callback: safe(async (args, value) => {
             const stChar = api.resolveTarget(args.for);
-            const suggestion = await api.suggest(stChar);
-            if (String(args.apply).toLowerCase() === "true") {
-                api.applySuggestion(stChar, suggestion);
-            }
-            return JSON.stringify(suggestion);
+            const { parts, strength, model } = args;
+            return JSON.stringify(await api.suggest(stChar, { request: value, parts, strength, model, apply: String(args.apply).toLowerCase() === "true" }));
         }),
     }));
 }

@@ -1,4 +1,4 @@
-import { DEFAULT_AI_PROMPT } from "../ai/suggest.js";
+import { DEFAULT_STYLE_PROMPT } from "../ai/prompt.js";
 import { normalizeCustomFps } from "../settings/core.js";
 import { FPS_PRESETS, MAX_CUSTOM_FPS, MIN_CUSTOM_FPS } from "../style/constants.js";
 import { createButton, createCheckbox, createRange, createRow, createSelect, h, uniqueId } from "./controls.js";
@@ -65,22 +65,25 @@ export function createSettingsPanel(store) {
 
     // AI prompt
     const promptId = uniqueId();
-    const prompt = h("textarea", { id: promptId, class: "text_pole textarea_compact", rows: 8, value: core.ai.prompt || DEFAULT_AI_PROMPT });
+    const prompt = h("textarea", { id: promptId, class: "text_pole textarea_compact", rows: 8, value: core.ai.prompt || DEFAULT_STYLE_PROMPT });
     const aiStatus = h("span", { class: "dc-status" });
     updates.push(() => aiStatus.textContent = core.ai.prompt ? "Custom prompt" : "");
     prompt.addEventListener("change", () => {
         const value = prompt.value.trim();
         // Store "" for the default so improvements to it still reach users who never edited it.
-        core.ai.prompt = (value === DEFAULT_AI_PROMPT.trim() || value === "") ? "" : prompt.value;
-        prompt.value = core.ai.prompt || DEFAULT_AI_PROMPT;
+        core.ai.prompt = (value === DEFAULT_STYLE_PROMPT.trim() || value === "") ? "" : prompt.value;
+        if (core.ai.prompt && !core.ai.prompt.includes("{{format}}")) {
+            core.ai.prompt += "\n\n{{format}}";
+        }
+        prompt.value = core.ai.prompt || DEFAULT_STYLE_PROMPT;
         changed();
     });
     const restore = createButton("fa-rotate-left", "Restore default prompt", "", () => {
         core.ai.prompt = "";
-        prompt.value = DEFAULT_AI_PROMPT;
+        prompt.value = DEFAULT_STYLE_PROMPT;
         changed();
     });
-    const macros = ["name", "description", "personality", "scenario", "background", "count", "example"]
+    const macros = ["name", "description", "personality", "scenario", "theme", "style", "request", "format"]
         .flatMap(macro => [" ", h("code", {}, `{{${macro}}}`)]);
 
     const content = h("div", { class: "inline-drawer-content dc-settings" },
@@ -108,10 +111,15 @@ export function createSettingsPanel(store) {
             googleFonts.element,
             h("small", { class: "dc-hint" }, "Off by default: when it's on, Google can see your IP address. Only fonts that are used, or previewed while choosing one, are loaded.")),
         h("details", { class: "dc-group" },
-            h("summary", {}, h("h4", {}, "AI suggestions"), aiStatus),
+            h("summary", {}, h("h4", {}, "AI"), aiStatus),
             h("div", { class: "dc-group-body" },
+                createRange({
+                    label: "Reply length", title: "Max tokens for a reply, including the thinking of models that think. Raise it if replies are cut off.",
+                    min: 500, max: 16000, step: 500, format: String,
+                    get: () => core.ai.maxTokens, set: (v) => { core.ai.maxTokens = v; changed(); },
+                }).element,
                 h("label", { for: promptId }, "Prompt"), prompt,
-                h("small", { class: "dc-hint" }, "Macros:", ...macros, ". The reply must contain hex colors, ideally as JSON."),
+                h("small", { class: "dc-hint" }, "Macros:", ...macros, ". ", h("code", {}, "{{format}}"), " is required: it tells the AI how to reply."),
                 h("div", { class: "dc-button-row" }, restore))),
         h("small", { class: "dc-hint" }, "Slash commands: ", h("code", {}, "/dc-color"), " ", h("code", {}, "/dc-gradient"), " ", h("code", {}, "/dc-suggest")),
     );

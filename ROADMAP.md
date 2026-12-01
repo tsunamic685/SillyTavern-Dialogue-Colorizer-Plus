@@ -22,12 +22,13 @@ In order of complexity.
 3. [x] **Fonts:** a font picker for Google Fonts, fonts installed on the device, and fonts that themes import
     - [x] Google Fonts are off by default, for privacy
     - [x] Every font has a fallback. Installed and theme fonts may be missing on other devices, with other themes, or for people a style is shared with, so they need a fallback that's available everywhere, like a similar Google font. The editor shows when a font is missing.
-4. [ ] **AI expansion:** anything the user can do in the editor, an AI can do when given a prompt
-    - [ ] Designs full styles: colors, gradient, font, effects and animation
-    - [ ] Revises styles from instructions like "make it colder and spookier"
-    - [ ] The user selects how much the AI may change with each request
-    - [ ] The user picks the model
-    - [ ] Copes better with small models, which often ignore the format: keep to the requested number of colors, and retry
+4. [x] **AI expansion:** anything the user can do in the editor, an AI can do when given a prompt
+    - [x] Designs full styles: colors, gradient, font, effects and animation
+    - [x] Revises styles from instructions like "make it colder and spookier"
+    - [x] The user selects which parts the AI may change with each request, and optionally how much
+    - [x] The user picks the model
+    - [x] The AI knows the colors of the theme. A start for theme styling.
+    - [x] Copes better with small models, which often ignore the format: repair replies, keep text readable, and retry
 5. [ ] **Separate project:** potentially leave the fork under a new name, as it does more than colorize dialogue
     - [ ] Decide on it, and on a name (e.g. "Dialogue Styles"; check that it isn't taken)
     - [ ] Credit the original creators (XanadusWorks, ZeroFata) and keep the MIT license notices
@@ -56,7 +57,8 @@ After the dialogue features are complete:
 - [x] Test group chats with two characters
 - [ ] Test renaming, duplicating and deleting real characters and personas
 - [x] Test AI suggestions with a real connection (a 0.6B local model)
-- [ ] Test AI suggestions with a larger model
+- [x] Test the AI with a larger local model (4B)
+- [ ] Test the AI with a large or hosted model
 - [ ] Check the GPU usage of animations, with a blurred theme in Firefox
 - [ ] Check the editor more fully in Firefox and on a phone, with light themes and the Bubbles chat style
 - [ ] Migrate a copy of real version 1 settings, and go back to `legacy`

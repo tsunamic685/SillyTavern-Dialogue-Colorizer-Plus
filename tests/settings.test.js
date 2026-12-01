@@ -26,6 +26,8 @@ test("only characters with overrides get a style", () => {
     assert.deepEqual(styles.persona, {});
     assert.equal(core.animation.fps, 30);
     assert.deepEqual(core.readability, { enabled: true, minContrast: 3 });
+    // Version 1 only asked for colors, so its prompt doesn't fit anymore.
+    assert.equal(sanitizeCore(core).ai.prompt, "");
 });
 
 test("the global look is copied, and overrides win", () => {

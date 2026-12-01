@@ -4,7 +4,7 @@ import { resolveColors } from "../style/resolve.js";
 import { getAllPersonas, getCharacterBeingEdited, getCurrentChatCharacters } from "./events.js";
 import { getAvatarPalette } from "./palettes.js";
 import { CharacterType } from "./STCharacter.js";
-import { getThemeChatBackgroundRgb } from "./theme.js";
+import { getTextBackground } from "./theme.js";
 
 /**
  * @typedef {import("./STCharacter.js").STCharacter} STCharacter
@@ -19,6 +19,9 @@ export class StyleSheets {
     #sheets = new Map();
     /** @type {Map<string, ReturnType<typeof setTimeout>>} */
     #scheduled = new Map();
+
+    /** Shown instead of the saved style, without saving it. @type {{ uid: string, style: import("../style/schema.js").CharacterStyle }?} */
+    preview = null;
 
     /** Shown in the editor, so its preview is styled even if it isn't in the chat. @type {STCharacter?} */
     editedCharacter = null;
@@ -103,16 +106,21 @@ export class StyleSheets {
         return buildSharedCss(variables) + results.map(result => result?.css ?? "").join("");
     }
 
+    /** @param {STCharacter} stChar */
+    #getStyle(stChar) {
+        return this.preview?.uid === stChar.uid ? this.preview.style : this.#store.getStyle(stChar);
+    }
+
     /**
      * @param {STCharacter} stChar
      * @returns {Promise<import("../style/resolve.js").ResolvedColors?>} The colors as shown, or `null` if it isn't colored.
      */
     resolveColors(stChar) {
         const { readability } = this.#store.core;
-        return resolveColors(this.#store.getStyle(stChar), {
+        return resolveColors(this.#getStyle(stChar), {
             getPalette: () => getAvatarPalette(stChar),
             readability: readability.enabled
-                ? { background: getThemeChatBackgroundRgb(), minContrast: readability.minContrast }
+                ? { ...getTextBackground(stChar), minContrast: readability.minContrast }
                 : null,
         });
     }
@@ -120,7 +128,7 @@ export class StyleSheets {
     /** @param {STCharacter} stChar */
     async #buildCharacter(stChar) {
         try {
-            const style = this.#store.getStyle(stChar);
+            const style = this.#getStyle(stChar);
             const escapedUid = CSS.escape(stChar.uid);
             this.#fontLoader.ensure(style.font).catch(error => console.warn("[XDC] Couldn't load a font.", error));
             const fontCss = buildFontCss(escapedUid, style.font);

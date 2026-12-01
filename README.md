@@ -10,13 +10,13 @@ This is a fork of [XanadusWorks/SillyTavern-Dialogue-Colorizer](https://github.c
   - **Gradient:** for text and/or bubbles. Colors come from a hue shift, the avatar, or a visual gradient editor (click the bar to add a color, drag markers to move them, drag them off the bar to remove them). Linear, radial or conic. *Color bands* shows the colors as solid bands, without transitions.
   - **Animation:** Pan, Flow, Shimmer, Hue Cycle, Pulse and Flicker, each with its own duration. They can be combined. Respects "reduce motion".
   - **Effects:** glow, neon, outline, shadow, underline, bold and letter spacing. They're stacked in the order of the list, can be turned off separately, and some can be added more than once. Effects and animations have options like color, opacity, size, width, angle and direction.
-  - **AI:** sends the character's name, description, personality and scenario (or the persona description) to the API you're connected to and shows the suggested colors. Nothing changes until you press **Apply**.
-- **Extension settings** (Extensions → Dialogue Colorizer) only has settings of the extension itself: turning it off, the animation frame rate (15 FPS by default, to reduce GPU usage with blurred themes), the readability adjustment, Google Fonts and the AI prompt.
+  - **AI:** designs a style from the character's description, or revises it when you ask for something like "make it colder and spookier". You choose the model (your current connection or a connection profile), which parts it may change (the rest is never touched), and optionally how much. Nothing is saved until you press **Apply**, and you can step back to earlier versions. It knows the colors of your theme, can't change the extension settings, and only uses fonts that are available.
+- **Extension settings** (Extensions → Dialogue Colorizer) only has settings of the extension itself: turning it off, the animation frame rate (15 FPS by default, to reduce GPU usage with blurred themes), the readability adjustment, Google Fonts, and the AI's prompt and reply length.
 - Styles follow characters when they're renamed or duplicated, and are removed when they're deleted.
 - Colors are available as CSS variables, scoped to each message to support group chats.
 
 ### Updating from version 1
-Characters and personas with settings of their own keep their look: your global settings are copied into each of them once. All others use the default. Version 1's settings aren't changed, so you can go back to the `legacy` branch.
+Characters and personas with settings of their own keep their look: your global settings are copied into each of them once. All others use the default. A custom AI prompt isn't taken over, as it only asked for colors. Version 1's settings aren't changed, so you can go back to the `legacy` branch.
 
 ### Slash commands
 
@@ -24,7 +24,7 @@ Characters and personas with settings of their own keep their look: your global 
 | --- | --- |
 | `/dc-color [for=Name\|user] [#hex\|reset]` | Set, reset or get a character's dialogue color. |
 | `/dc-gradient [for=…] [mode=default\|off\|text\|bubbles\|both] [animation=default\|none\|pan\|flow\|shimmer\|hue\|pulse\|flicker] [colors…\|reset]` | Set a character's gradient (evenly spaced; use `dialogue` for the dialogue color), gradient mode and animation (replacing any it has). `default` means off. |
-| `/dc-suggest [for=…] [apply=true]` | Ask the AI for colors; returns JSON and optionally applies them. |
+| `/dc-suggest [for=…] [parts=colors,font,gradient,animation,effects,bubbles] [strength=auto\|subtle\|moderate\|bold] [model=profile] [apply=true] [request]` | Ask an AI to design or revise a style; returns JSON and optionally applies it. |
 
 Without `for=`, commands target the current character in a one-on-one chat.
 

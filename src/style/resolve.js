@@ -99,7 +99,8 @@ export const getBubblePalette = (style, getPalette) => async () => {
  * @param {CharacterStyle} style
  * @param {object} options
  * @param {PaletteGetter} options.getPalette
- * @param {{ background: [number, number, number], minContrast: number }?=} options.readability
+ * @param {{ background: [number, number, number], showsBubbles: boolean, minContrast: number }?=} options.readability What text
+ * is shown on without bubbles of its own, and whether bubbles are shown at all.
  * @returns {Promise<ResolvedColors?>} `null` if neither text nor bubbles are colored.
  */
 export async function resolveColors(style, { getPalette, readability = null }) {
@@ -110,23 +111,30 @@ export async function resolveColors(style, { getPalette, readability = null }) {
     }
 
     const stops = base ? resolveStops(await resolveGradientStops(style, base, getPalette), base) : [];
-    // Readability only adjusts text colors; bubbles get their own lightness.
-    const readable = (/** @type {ExColor} */ color) =>
-        readability ? ensureContrast(color, readability.background, readability.minContrast) : color;
-    const text = {
-        dialogue: base && readable(base),
-        stops: stops.map(stop => ({ ...stop, color: readable(stop.color) })),
-    };
 
+    /** @type {Pick<ResolvedColors, "bubble" | "bubbleStops">} */
+    let bubbles;
     if (separate || !base) {
         const bubblePalette = getBubblePalette(style, getPalette);
         const bubble = await resolveDialogueColor(style.bubble, bubblePalette) ?? (await bubblePalette()).primary;
-        return { ...text, bubble, bubbleStops: resolveStops(await resolveGradientStops(style.bubble, bubble, bubblePalette), bubble) };
+        bubbles = { bubble, bubbleStops: resolveStops(await resolveGradientStops(style.bubble, bubble, bubblePalette), bubble) };
     }
+    else {
+        bubbles = {
+            bubble: withLightness(base, style.bubbleLightness),
+            bubbleStops: stops.map(stop => ({ ...stop, color: withLightness(stop.color, style.bubbleLightness) })),
+        };
+    }
+
+    // Readability only adjusts text colors. Text can be on the character's own bubbles.
+    const onBubble = !!readability?.showsBubbles && style.targets.bubbles;
+    const { r, g, b } = bubbles.bubble.toRgb();
+    const readable = (/** @type {ExColor} */ color) =>
+        readability ? ensureContrast(color, onBubble ? [r, g, b] : readability.background, readability.minContrast) : color;
     return {
-        ...text,
-        bubble: withLightness(base, style.bubbleLightness),
-        bubbleStops: stops.map(stop => ({ ...stop, color: withLightness(stop.color, style.bubbleLightness) })),
+        dialogue: base && readable(base),
+        stops: stops.map(stop => ({ ...stop, color: readable(stop.color) })),
+        ...bubbles,
     };
 }
 
