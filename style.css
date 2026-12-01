@@ -282,6 +282,62 @@ div.dc-group,
     border: 1px solid gray;
 }
 
+/* ---------- Layers ---------- */
+
+.dc-layers {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.dc-layer {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px 8px;
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 8px;
+}
+
+.dc-layer-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.dc-layer-header .checkbox_label {
+    font-weight: bold;
+}
+
+.dc-layer-buttons {
+    margin-left: auto;
+}
+
+.dc-layer-off > :not(.dc-layer-header) {
+    opacity: 0.5;
+}
+
+.dc-layer-color {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.dc-layer-color > select {
+    flex: 1;
+    width: auto;
+    min-width: 8em;
+}
+
+.dc-layer-color > .dc-color-input-combo {
+    flex: 1;
+    min-width: 8em;
+}
+
+.dc-layer-add.text_pole {
+    margin: 0;
+}
+
 /* ---------- Gradient editor ---------- */
 
 .dc-gradient-editor {
@@ -568,51 +624,88 @@ div.dc-group,
 
 /* ---------- Animations (used by the generated per-character styles) ---------- */
 
+/* Every animation has a variable of its own, so any of them can be combined. The generated styles turn the variables
+   into positions and filters. They're registered so they can be animated, and not inherited so that changing one only
+   restyles one element. */
+@property --xdc-pan {
+    syntax: "<percentage>";
+    inherits: false;
+    initial-value: 0%;
+}
+
+@property --xdc-flow {
+    syntax: "<percentage>";
+    inherits: false;
+    initial-value: 0%;
+}
+
+/* Starts off-screen, which is also where it stays without animations. */
+@property --xdc-shimmer {
+    syntax: "<percentage>";
+    inherits: false;
+    initial-value: 150%;
+}
+
+@property --xdc-hue {
+    syntax: "<angle>";
+    inherits: false;
+    initial-value: 0deg;
+}
+
+@property --xdc-pulse {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: 0;
+}
+
+@property --xdc-pulse-color {
+    syntax: "<color>";
+    inherits: false;
+    initial-value: transparent;
+}
+
+@property --xdc-flicker {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: 0;
+}
+
 /* Pan: a mirrored, 200%-wide gradient slides back and forth ('alternate'). */
-@keyframes xdc-gradient-pan {
-    from {
-        background-position: 0% 50%;
-    }
-    to {
-        background-position: 100% 50%;
-    }
+@keyframes xdc-pan {
+    from { --xdc-pan: 0%; }
+    to { --xdc-pan: 100%; }
 }
 
 /* Flow: the same gradient scrolls by exactly one tile, so it loops seamlessly. */
-@keyframes xdc-gradient-flow {
-    from {
-        background-position: 0% 50%;
-    }
-    to {
-        background-position: -200% 50%;
-    }
+@keyframes xdc-flow {
+    from { --xdc-flow: 0%; }
+    to { --xdc-flow: -200%; }
 }
 
-/* Shimmer: only the first (highlight) layer moves; it pauses off-screen between sweeps. */
+/* Shimmer: sweeps across, then pauses off-screen. */
 @keyframes xdc-shimmer {
-    0% {
-        background-position: 150% 0, 0 0;
-    }
-    60%, 100% {
-        background-position: -50% 0, 0 0;
-    }
+    0% { --xdc-shimmer: 150%; }
+    60%, 100% { --xdc-shimmer: -50%; }
 }
 
-@keyframes xdc-hue-cycle {
-    from {
-        filter: var(--xdc-glow, drop-shadow(0 0 0 transparent)) hue-rotate(0deg);
-    }
-    to {
-        filter: var(--xdc-glow, drop-shadow(0 0 0 transparent)) hue-rotate(360deg);
-    }
+@keyframes xdc-hue {
+    from { --xdc-hue: 0deg; }
+    to { --xdc-hue: 360deg; }
 }
 
 @keyframes xdc-pulse {
     from {
-        filter: var(--xdc-glow, drop-shadow(0 0 0 transparent)) drop-shadow(0 0 0 transparent) brightness(1);
+        --xdc-pulse: 0;
+        --xdc-pulse-color: transparent;
     }
     to {
-        filter: var(--xdc-glow, drop-shadow(0 0 0 transparent)) drop-shadow(0 0 0.35em var(--character-color)) brightness(1.25);
+        --xdc-pulse: 1;
+        --xdc-pulse-color: var(--character-color);
     }
 }
 
+/* Flicker: how it dims is in the timing function. */
+@keyframes xdc-flicker {
+    from { --xdc-flicker: 0; }
+    to { --xdc-flicker: 1; }
+}

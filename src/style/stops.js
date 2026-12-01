@@ -82,6 +82,31 @@ export function evenlySpacedStops(colors) {
     return colors.map((color, i) => ({ color, position: Math.round((i / last) * 1000) / 10, opacity: 100 }));
 }
 
+/**
+ * Like {@link evenlySpacedStops}, but with every color in the middle of its band so all bands are equally wide.
+ *
+ * @param {string[]} colors Hex colors or {@link DIALOGUE_COLOR_STOP}.
+ * @returns {GradientStop[]}
+ */
+export function evenlyBandedStops(colors) {
+    return colors.map((color, i) => ({ color, position: Math.round(((i + 0.5) / colors.length) * 1000) / 10, opacity: 100 }));
+}
+
+/**
+ * Turns stops into bands of solid color. Bands meet halfway between two stops, so every stop is inside its own band.
+ *
+ * @template {{ position: number }} T
+ * @param {T[]} stops Sorted by position.
+ * @returns {T[]} Two stops per band: where it starts and ends.
+ */
+export function toBands(stops) {
+    return stops.flatMap((stop, i) => {
+        const start = i === 0 ? 0 : (stops[i - 1].position + stop.position) / 2;
+        const end = i === stops.length - 1 ? 100 : (stop.position + stops[i + 1].position) / 2;
+        return [{ ...stop, position: start }, { ...stop, position: end }];
+    });
+}
+
 /** @param {ResolvedStop} stop */
 function stopColorCss(stop) {
     if (stop.opacity >= 100) {
@@ -96,17 +121,19 @@ function stopColorCss(stop) {
  * @param {object} options
  * @param {string} options.type One of {@link GradientType}.
  * @param {number} options.angle
- * @param {boolean=} options.mirror Squash the gradient into the first half and mirror it into the second, so it
- * tiles seamlessly for panning/flowing animations.
+ * @param {boolean=} options.banded
+ * @param {"mirror" | "repeat"?=} options.tile Squash the gradient into the first half and mirror or repeat it in the
+ * second, so it tiles seamlessly for animations.
  * @returns {string} A CSS gradient.
  */
-export function toCssGradient(stops, { type, angle, mirror = false }) {
-    const list = mirror
-        ? [
-            ...stops.map(stop => ({ ...stop, position: stop.position / 2 })),
-            ...[...stops].reverse().map(stop => ({ ...stop, position: 100 - stop.position / 2 })),
-        ]
-        : stops;
+export function toCssGradient(stops, { type, angle, banded = false, tile = null }) {
+    const base = banded ? toBands(stops) : stops;
+    const firstHalf = base.map(stop => ({ ...stop, position: stop.position / 2 }));
+    const list = {
+        mirror: [...firstHalf, ...[...base].reverse().map(stop => ({ ...stop, position: 100 - stop.position / 2 }))],
+        repeat: [...firstHalf, ...firstHalf.map(stop => ({ ...stop, position: stop.position + 50 }))],
+        none: base,
+    }[tile ?? "none"];
     const parts = list.map(stop => `${stopColorCss(stop)} ${Math.round(stop.position * 10) / 10}%`).join(", ");
     switch (type) {
         case GradientType.RADIAL:

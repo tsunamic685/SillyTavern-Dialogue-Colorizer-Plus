@@ -2,10 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ExColor } from "../src/lib/ExColor.js";
 import { createDefaultStyle, isDefaultStyle, sanitizeStyle } from "../src/style/schema.js";
-import { evenlySpacedStops, sanitizeStops, toCssGradient } from "../src/style/stops.js";
+import { evenlyBandedStops, evenlySpacedStops, sanitizeStops, toBands, toCssGradient } from "../src/style/stops.js";
 import { resolveColors, resolveGradientStops } from "../src/style/resolve.js";
 import { ensureContrast } from "../src/style/colors.js";
-import { buildCharacterCss, buildSharedCss, easedSteps, getCycle } from "../src/style/css.js";
+import { buildCharacterCss, buildSharedCss, curveTiming, flickerCurve, getCycle } from "../src/style/css.js";
+import { ANIMATIONS, createLayer, EFFECTS, MAX_LAYERS, sanitizeLayers } from "../src/style/layers.js";
 
 const palette = { primary: ExColor.fromHex("#88ccff"), secondaries: [ExColor.fromHex("#ff8888"), ExColor.fromHex("#88ff88")] };
 const getPalette = async () => palette;
@@ -28,16 +29,15 @@ test("sanitizing repairs values and drops unknown keys", () => {
     const style = sanitizeStyle({
         color: { source: "custom", custom: "ABC" }, extra: 1,
         gradient: { angle: 9999, count: "4", stops: [{ color: "#f00" }], type: "spiral" },
-        animation: { style: "flow", speed: "" }, effects: { glow: -5, bold: "yes" },
+        animations: [{ type: "flow", speed: "" }, { type: "flow" }, { type: "toString" }, null], effects: [{ type: "glow", size: -5, color: "dialogue" }],
     });
     assert.equal(style.color.custom, "#aabbcc");
     assert.equal(style.gradient.angle, 360);
     assert.equal(style.gradient.count, 4);
     assert.equal(style.gradient.stops.length, 2);
     assert.equal(style.gradient.type, "linear");
-    assert.equal(style.animation.style, "flow");
-    assert.equal(style.animation.speed, 4);
-    assert.deepEqual(style.effects, { glow: 0, bold: false });
+    assert.deepEqual(style.animations, [{ type: "flow", enabled: true, speed: 4, bubbles: false }]);
+    assert.deepEqual(style.effects, [{ type: "glow", enabled: true, size: 1, color: "dialogue" }]);
     assert.ok(!("extra" in style));
 });
 
@@ -50,7 +50,7 @@ test("stops are sorted, clamped and evenly spaced", () => {
 test("gradients", () => {
     const stops = [{ color: ExColor.fromHex("#ff0000"), position: 0, opacity: 100 }, { color: ExColor.fromHex("#0000ff"), position: 100, opacity: 50 }];
     assert.equal(toCssGradient(stops, { type: "linear", angle: 90 }), "linear-gradient(90deg, #ff0000 0%, rgba(0, 0, 255, 0.5) 100%)");
-    assert.equal(toCssGradient(stops, { type: "linear", angle: 0, mirror: true }),
+    assert.equal(toCssGradient(stops, { type: "linear", angle: 0, tile: "mirror" }),
         "linear-gradient(0deg, #ff0000 0%, rgba(0, 0, 255, 0.5) 50%, rgba(0, 0, 255, 0.5) 50%, #ff0000 100%)");
     assert.match(toCssGradient(stops, { type: "conic", angle: 5 }), /^conic-gradient\(from 5deg/);
 });
@@ -97,9 +97,10 @@ test("the default style only colors dialogue", async () => {
 });
 
 test("gradient animations need a gradient", async () => {
-    assert.ok(!(await build(style => style.animation.style = "flow")).css.includes("animation:"));
-    const { css } = await build(style => { style.animation.style = "flow"; style.gradient.text = true; });
-    assert.match(css, /animation: xdc-gradient-flow 4s steps\(60\) infinite/);
+    const flow = createLayer(ANIMATIONS, "flow");
+    assert.ok(!(await build(style => style.animations = [flow])).css.includes("animation:"));
+    const { css } = await build(style => { style.animations = [flow]; style.gradient.text = true; });
+    assert.match(css, /animation: xdc-flow 4s steps\(60\) infinite/);
     assert.match(css, /prefers-reduced-motion/);
 });
 
@@ -115,23 +116,108 @@ test("cycles are whole frames for every speed, so characters stay in sync", () =
     assert.deepEqual(getCycle(4, 0), { steps: 0, seconds: 4 });
 });
 
-test("eased steps are shared per step count", async () => {
-    const pulse = style => { style.animation.style = "pulse"; style.animation.speed = 2; };
-    const { css, easedStepCounts } = await build(pulse);
-    assert.deepEqual([...easedStepCounts], [30]);
+test("timing functions are shared between characters", async () => {
+    const pulse = style => style.animations = [createLayer(ANIMATIONS, "pulse", { speed: 2 })];
+    const { css, variables } = await build(pulse);
+    assert.deepEqual([...variables.keys()], ["--xdc-eased-30"]);
     assert.ok(css.includes("var(--xdc-eased-30, ease-in-out)"));
-    assert.match(buildSharedCss([30, 30, 60]), /--xdc-eased-30: linear\([\s\S]*--xdc-eased-60: linear\(/);
+    assert.equal(buildSharedCss([["--a", "1"], ["--a", "1"], ["--b", "2"]]).match(/--/g).length, 2);
     assert.equal(buildSharedCss([]), "");
-    assert.ok(easedSteps(20000).split(",").length <= 1200);
-    assert.equal((await build(pulse, 0)).easedStepCounts.size, 0);
+    assert.ok(curveTiming(20000, t => t).split(",").length <= 1200);
+    assert.equal((await build(pulse, 0)).variables.size, 0);
+});
+
+test("flickering loops, stays in range and can't flash quickly", () => {
+    const values = Array.from({ length: 1001 }, (_, i) => flickerCurve(i / 1000));
+    assert.equal(values[0], 0);
+    assert.equal(values.at(-1), 0);
+    assert.ok(values.every(value => value >= 0 && value <= 1));
+    const dips = values.filter((value, i) => i > 0 && i < 1000 && value > 0.01 && value >= values[i - 1] && value > values[i + 1]).length;
+    // Rounding to whole frames can shorten a cycle.
+    for (let fps = 5; fps <= 240; fps++) {
+        assert.ok(dips / getCycle(ANIMATIONS.flicker.params.speed.min, fps).seconds < 3, `${fps} FPS`);
+    }
 });
 
 test("bubbles", async () => {
     const { css } = await build(style => {
         style.targets.bubbles = true;
-        Object.assign(style.gradient, { bubbles: true });
-        Object.assign(style.animation, { style: "pan", bubbles: true });
+        style.gradient.bubbles = true;
+        style.animations = [createLayer(ANIMATIONS, "pan", { bubbles: true }), createLayer(ANIMATIONS, "hue")];
     });
-    assert.match(css, /\.bubblechat \.mes/);
-    assert.match(css, /xdc-gradient-pan 8s var\(--xdc-eased-120/);
+    const rules = css.slice(css.indexOf(".bubblechat"));
+    assert.match(rules, /animation: xdc-pan 8s var\(--xdc-eased-120, ease-in-out\) infinite alternate; \}/);
+});
+
+test("bands", async () => {
+    assert.deepEqual(evenlyBandedStops(["a", "b"]).map(stop => stop.position), [25, 75]);
+    // Evenly banded stops make equally wide bands, and every stop is inside its own band.
+    for (const count of [2, 3, 4, 5, 6]) {
+        const bands = toBands(evenlyBandedStops(Array(count).fill("#fff")));
+        for (let i = 0; i < count; i++) {
+            assert.ok(Math.abs(bands[2 * i + 1].position - bands[2 * i].position - 100 / count) < 0.15);
+        }
+    }
+    const stops = [{ color: ExColor.fromHex("#ff0000"), position: 0, opacity: 100 }, { color: ExColor.fromHex("#0000ff"), position: 100, opacity: 100 }];
+    const options = { type: "linear", angle: 90, banded: true };
+    assert.equal(toCssGradient(stops, options), "linear-gradient(90deg, #ff0000 0%, #ff0000 50%, #0000ff 50%, #0000ff 100%)");
+    assert.equal(toCssGradient(stops, { ...options, tile: "repeat" }),
+        "linear-gradient(90deg, #ff0000 0%, #ff0000 25%, #0000ff 25%, #0000ff 50%, #ff0000 50%, #ff0000 75%, #0000ff 75%, #0000ff 100%)");
+
+    const { css } = await build(style => { style.gradient.text = true; style.gradient.banded = true; style.gradient.count = 4; });
+    assert.equal(css.match(/--character-gradient: ([^;]+)/)[1].split("#").length - 1, 8);
+    assert.match(css, /25%, #\w+ 25%/);
+});
+
+test("effects stack in order", async () => {
+    const effects = [createLayer(EFFECTS, "outline"), createLayer(EFFECTS, "glow", { size: 5, color: "#ff0000" }), createLayer(EFFECTS, "shadow", { enabled: false })];
+    const filter = css => css.match(/filter: ([^;]+);/)?.[1];
+    const a = filter((await build(style => style.effects = effects)).css);
+    assert.equal(a.match(/drop-shadow/g).length, 5);
+    assert.ok(a.indexOf("#000000") < a.indexOf("0px 0px 5px #ff0000"));
+    const b = filter((await build(style => style.effects = [...effects].reverse())).css);
+    assert.ok(b.indexOf("#000000") > b.indexOf("0px 0px 5px #ff0000"));
+
+    const { css } = await build(style => style.effects = ["bold", "spacing", "underline"].map(type => createLayer(EFFECTS, type)));
+    assert.match(css, /font-weight: bold/);
+    assert.match(css, /letter-spacing: 1px/);
+    assert.match(css, /underline solid 1px var\(--character-color\)/);
+    assert.ok(!css.includes("filter:"));
+});
+
+test("animations are combined instead of replacing each other", async () => {
+    const { css } = await build(style => {
+        style.gradient.text = true;
+        style.effects = [createLayer(EFFECTS, "glow")];
+        style.animations = Object.keys(ANIMATIONS).map(type => createLayer(ANIMATIONS, type));
+    });
+    const animation = css.match(/animation: ([^;]+);/)[1];
+    for (const type of Object.keys(ANIMATIONS)) {
+        assert.ok(animation.includes(`xdc-${type} `), type);
+    }
+    const filter = css.slice(css.indexOf("@media")).match(/filter: ([^;]+);/)[1];
+    assert.match(filter, /drop-shadow\(0px 0px 3px[\s\S]*--xdc-pulse[\s\S]*hue-rotate\(var\(--xdc-hue\)\)/);
+    assert.match(css, /background-position: var\(--xdc-shimmer\) 0, calc\(var\(--xdc-pan\) \+ var\(--xdc-flow\)\) 50%/);
+    assert.match(css, /opacity: calc\(1 - var\(--xdc-flicker\) \* 0.5\)/);
+    assert.equal(css.match(/background-image: ([\s\S]*?);/)[1].match(/linear-gradient/g).length, 2);
+});
+
+test("layers: every type has valid defaults, and lists are limited", () => {
+    for (const definitions of [EFFECTS, ANIMATIONS]) {
+        for (const type of Object.keys(definitions)) {
+            const layer = createLayer(definitions, type);
+            assert.deepEqual(sanitizeLayers(definitions, [layer]), [layer]);
+        }
+    }
+    assert.equal(sanitizeLayers(EFFECTS, Array(20).fill({ type: "shadow" })).length, MAX_LAYERS);
+    assert.equal(sanitizeLayers(EFFECTS, Array(20).fill({ type: "bold" })).length, 1);
+    assert.deepEqual(sanitizeLayers(EFFECTS, { type: "bold" }), []);
+});
+
+test("styles of the first alpha are converted", () => {
+    const style = sanitizeStyle({ animation: { style: "pan", speed: 7, bubbles: true }, effects: { glow: 3, bold: true } });
+    assert.deepEqual(style.animations, [{ type: "pan", enabled: true, speed: 7, bubbles: true }]);
+    assert.deepEqual(style.effects, [{ type: "glow", enabled: true, size: 3, color: "dialogue" }, { type: "bold", enabled: true }]);
+    assert.deepEqual(sanitizeStyle(style), style);
+    assert.deepEqual(sanitizeStyle({ animation: { style: "none" }, effects: { glow: 0, bold: false } }), createDefaultStyle());
 });

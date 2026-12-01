@@ -129,7 +129,7 @@ export function registerSlashCommands(api) {
             }),
             SlashCommandNamedArgument.fromProps({
                 name: "animation",
-                description: "Animation style for this character (default = none).",
+                description: "Animation for this character, replacing any it has (default = none).",
                 typeList: [ARGUMENT_TYPE.STRING],
                 enumList: api.animationStyles,
                 forceEnum: true,

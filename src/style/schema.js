@@ -1,7 +1,8 @@
 import {
-    AnimationStyle, ColorSource, DEFAULT_COLOR_HEX, DEFAULT_GRADIENT_END_HEX, GradientSource, GradientType,
+    ColorSource, DEFAULT_COLOR_HEX, DEFAULT_GRADIENT_END_HEX, GradientSource, GradientType,
     MAX_GRADIENT_COLORS, MIN_GRADIENT_COLORS,
 } from "./constants.js";
+import { ANIMATIONS, createLayer, EFFECTS, sanitizeLayers } from "./layers.js";
 import { clamp, DIALOGUE_COLOR_STOP, evenlySpacedStops, normalizeHex, sanitizeStops } from "./stops.js";
 
 /**
@@ -42,20 +43,13 @@ export function createDefaultStyle() {
             /** Number of automatic colors, including the dialogue color. */
             count: 2,
             stops: evenlySpacedStops([DIALOGUE_COLOR_STOP, DEFAULT_GRADIENT_END_HEX]),
+            /** Bands of solid color, without transitions between them. */
+            banded: false,
         },
-        animation: {
-            /** @type {string} One of {@link AnimationStyle}. */
-            style: AnimationStyle.NONE,
-            /** Seconds per cycle. */
-            speed: 4,
-            /** Also animate gradient bubbles (Pan and Flow only). */
-            bubbles: false,
-        },
-        effects: {
-            /** Glow radius in px; 0 = off. */
-            glow: 0,
-            bold: false,
-        },
+        /** @type {import("./layers.js").Layer[]} Stacked in this order; see {@link ANIMATIONS}. */
+        animations: [],
+        /** @type {import("./layers.js").Layer[]} Stacked in this order; see {@link EFFECTS}. */
+        effects: [],
     };
 }
 
@@ -87,6 +81,29 @@ const toBoolean = (value, fallback) => typeof value === "boolean" ? value : fall
 const toOption = (value, options, fallback) => Object.values(options).includes(value) ? value : fallback;
 
 /**
+ * Converts the single animation and fixed effects of version 1 and the first alpha into layers.
+ *
+ * @param {any} raw
+ * @returns {{ animations: any, effects: any }}
+ */
+function upgradeLayers(raw) {
+    const animation = asObject(raw.animation);
+    const isAnimation = typeof animation.style === "string" && Object.hasOwn(ANIMATIONS, animation.style);
+    const oldAnimations = isAnimation ? [createLayer(ANIMATIONS, animation.style, { speed: animation.speed, bubbles: animation.bubbles })] : [];
+
+    const { glow, bold } = asObject(raw.effects);
+    const glowSize = toNumber(glow, 0, 20, 0);
+    const oldEffects = [
+        ...(glowSize > 0 ? [createLayer(EFFECTS, "glow", { size: glowSize })] : []),
+        ...(bold === true ? [createLayer(EFFECTS, "bold")] : []),
+    ];
+    return {
+        animations: Array.isArray(raw.animations) ? raw.animations : oldAnimations,
+        effects: Array.isArray(raw.effects) ? raw.effects : oldEffects,
+    };
+}
+
+/**
  * Returns a complete, valid style. Anything missing or invalid becomes the default; unknown keys are dropped.
  *
  * @param {any} raw
@@ -98,8 +115,7 @@ export function sanitizeStyle(raw) {
     const color = asObject(style.color);
     const targets = asObject(style.targets);
     const gradient = asObject(style.gradient);
-    const animation = asObject(style.animation);
-    const effects = asObject(style.effects);
+    const { animations, effects } = upgradeLayers(style);
     const stops = sanitizeStops(gradient.stops);
 
     return {
@@ -124,16 +140,10 @@ export function sanitizeStyle(raw) {
             hueShift: toNumber(gradient.hueShift, -180, 180, defaults.gradient.hueShift),
             count: Math.round(toNumber(gradient.count, MIN_GRADIENT_COLORS, MAX_GRADIENT_COLORS, defaults.gradient.count)),
             stops: stops.length >= 2 ? stops : defaults.gradient.stops,
+            banded: toBoolean(gradient.banded, defaults.gradient.banded),
         },
-        animation: {
-            style: toOption(animation.style, AnimationStyle, defaults.animation.style),
-            speed: toNumber(animation.speed, 1, 30, defaults.animation.speed),
-            bubbles: toBoolean(animation.bubbles, defaults.animation.bubbles),
-        },
-        effects: {
-            glow: toNumber(effects.glow, 0, 20, defaults.effects.glow),
-            bold: toBoolean(effects.bold, defaults.effects.bold),
-        },
+        animations: sanitizeLayers(ANIMATIONS, animations),
+        effects: sanitizeLayers(EFFECTS, effects),
     };
 }
 

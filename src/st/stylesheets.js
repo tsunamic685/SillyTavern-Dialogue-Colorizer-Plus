@@ -80,8 +80,11 @@ export class StyleSheets {
         // The character being edited is usually also in the chat.
         const unique = [...new Map(characters.filter(char => char !== null).map(char => [char.uid, char])).values()];
         const results = await Promise.all(unique.map(char => this.#buildCharacter(char)));
-        const stepCounts = results.flatMap(result => result ? [...result.easedStepCounts] : []);
-        return buildSharedCss(stepCounts) + results.map(result => result?.css ?? "").join("");
+        // Without support for linear(), animations use the fallback of var() instead.
+        const variables = CSS.supports("animation-timing-function", "linear(0, 1)")
+            ? results.flatMap(result => result ? [...result.variables] : [])
+            : [];
+        return buildSharedCss(variables) + results.map(result => result?.css ?? "").join("");
     }
 
     /**

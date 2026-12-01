@@ -1,7 +1,7 @@
 import { ExColor } from "../lib/ExColor.js";
 import { ColorSource, DEFAULT_COLOR_HEX, GradientSource } from "./constants.js";
 import { ensureContrast, shiftHue, withLightness } from "./colors.js";
-import { DIALOGUE_COLOR_STOP, evenlySpacedStops } from "./stops.js";
+import { DIALOGUE_COLOR_STOP, evenlyBandedStops, evenlySpacedStops } from "./stops.js";
 
 /**
  * @typedef {import("./schema.js").CharacterStyle} CharacterStyle
@@ -58,14 +58,15 @@ export async function resolveGradientStops(style, dialogue, getPalette) {
     }
 
     const extraColors = gradient.count - 1;
+    const space = gradient.banded ? evenlyBandedStops : evenlySpacedStops;
     if (gradient.source === GradientSource.AVATAR) {
         const { secondaries } = await getPalette();
         if (secondaries.length > 0) {
-            return evenlySpacedStops([DIALOGUE_COLOR_STOP, ...secondaries.slice(0, extraColors).map(color => `#${color.toHex()}`)]);
+            return space([DIALOGUE_COLOR_STOP, ...secondaries.slice(0, extraColors).map(color => `#${color.toHex()}`)]);
         }
     }
     const shifted = Array.from({ length: extraColors }, (_, i) => `#${shiftHue(dialogue, gradient.hueShift * (i + 1)).toHex()}`);
-    return evenlySpacedStops([DIALOGUE_COLOR_STOP, ...shifted]);
+    return space([DIALOGUE_COLOR_STOP, ...shifted]);
 }
 
 /**

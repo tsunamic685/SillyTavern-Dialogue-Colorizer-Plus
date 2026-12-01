@@ -1,9 +1,10 @@
-import { AnimationStyle } from "./constants.js";
-import { toCssGradient } from "./stops.js";
+import { DIALOGUE_COLOR_STOP, toCssGradient } from "./stops.js";
+import { enabledLayers } from "./layers.js";
 
 /**
  * @typedef {import("./schema.js").CharacterStyle} CharacterStyle
  * @typedef {import("./resolve.js").ResolvedColors} ResolvedColors
+ * @typedef {import("./layers.js").Layer} Layer
  */
 
 /**
@@ -17,8 +18,11 @@ const BUBBLE_SELECTOR = ":is(.bubblechat .mes, .xdc-preview-mes.xdc-preview-bubb
 
 /** Bubbles animate slower than text, by this factor. */
 const BUBBLE_DURATION_FACTOR = 2;
-/** Longest list of eased steps to generate. */
-const MAX_EASED_STEPS = 1200;
+/** Longest list of values to generate for one timing function. */
+const MAX_TIMING_STEPS = 1200;
+
+/** Where the gradient is, with every animation that moves it added up. */
+const GRADIENT_POSITION = "calc(var(--xdc-pan) + var(--xdc-flow)) 50%";
 
 /**
  * How long one animation cycle is, as a whole number of frames so that every animation changes on the same frames,
@@ -38,64 +42,116 @@ export function getCycle(speed, fps, factor = 1) {
     return { steps, seconds: steps / fps };
 }
 
+const easeInOut = (/** @type {number} */ t) => t * t * (3 - 2 * t);
+
+/** How dim a flickering text is (0-1) at a point in the cycle. Four uneven dips; 0 at both ends, so it loops. */
+export function flickerCurve(/** @type {number} */ t) {
+    const dips = [[0.13, 0.06, 0.55], [0.34, 0.09, 1], [0.6, 0.05, 0.4], [0.82, 0.08, 0.8]];
+    return Math.max(...dips.map(([center, width, depth]) => depth * easeInOut(Math.max(0, 1 - Math.abs(t - center) / width))));
+}
+
 /**
- * Like `steps(steps)`, but with ease-in-out.
+ * A timing function that follows a curve.
  *
- * @param {number} steps
+ * @param {number} steps Values it's limited to; 0 = smooth.
+ * @param {(t: number) => number} curve
  */
-export function easedSteps(steps) {
-    // Only reached by long animations at high frame rates. They move so little per frame that skipping some isn't visible.
-    const count = Math.ceil(steps / Math.ceil(steps / MAX_EASED_STEPS));
+export function curveTiming(steps, curve) {
     const round = (/** @type {number} */ value) => Number(value.toFixed(4));
-    const parts = Array.from({ length: count }, (_, i) => {
-        const t = i / (count - 1);
-        return `${round(t * t * (3 - 2 * t))} ${round(i / count * 100)}% ${round((i + 1) / count * 100)}%`;
-    });
+    if (steps === 0) {
+        return `linear(${Array.from({ length: 101 }, (_, i) => round(curve(i / 100))).join(", ")})`;
+    }
+    // Only reached by long animations at high frame rates. They move so little per frame that skipping some isn't visible.
+    const count = Math.ceil(steps / Math.ceil(steps / MAX_TIMING_STEPS));
+    const parts = Array.from({ length: count }, (_, i) =>
+        `${round(curve(i / (count - 1)))} ${round(i / count * 100)}% ${round((i + 1) / count * 100)}%`);
     return `linear(${parts.join(", ")})`;
 }
 
 /**
- * Eased steps can be long, so they're shared between characters as variables.
+ * Timing functions can be long, so they're shared between characters as variables.
  *
- * @param {Iterable<number>} stepCounts
+ * @param {Iterable<[string, string]>} variables
  */
-export function buildSharedCss(stepCounts) {
-    const variables = [...new Set(stepCounts)].sort((a, b) => a - b).map(steps => `--xdc-eased-${steps}: ${easedSteps(steps)};`);
-    return variables.length > 0 ? `:root { ${variables.join("\n")} }` : "";
+export function buildSharedCss(variables) {
+    const unique = [...new Map(variables)].map(([name, value]) => `${name}: ${value};`);
+    return unique.length > 0 ? `:root { ${unique.join("\n")} }` : "";
 }
 
 /**
- * @param {string} style
- * @param {number} speed
+ * @param {Layer} layer
  * @param {number} fps
- * @param {Set<number>} easedStepCounts Filled with the eased step counts that are used.
+ * @param {Map<string, string>} variables Filled with the shared variables that are used.
  * @param {number=} factor
+ * @returns {string} An `animation` value.
  */
-function animationCss(style, speed, fps, easedStepCounts, factor = 1) {
-    const { steps, seconds } = getCycle(speed, fps, factor);
+function animationCss(layer, fps, variables, factor = 1) {
+    const { steps, seconds } = getCycle(layer.speed, fps, factor);
     const duration = `${Number(seconds.toFixed(4))}s`;
     const linear = steps > 0 ? `steps(${steps})` : "linear";
-    const eased = () => {
-        if (steps === 0) {
-            return "ease-in-out";
-        }
-        easedStepCounts.add(steps);
-        return `var(--xdc-eased-${steps}, ease-in-out)`;
+    const shared = (/** @type {string} */ name, /** @type {(t: number) => number} */ curve) => {
+        const variable = `--xdc-${name}-${steps}`;
+        variables.set(variable, curveTiming(steps, curve));
+        return `var(${variable}, ease-in-out)`;
     };
-    switch (style) {
-        case AnimationStyle.PAN:
-            return `xdc-gradient-pan ${duration} ${eased()} infinite alternate`;
-        case AnimationStyle.FLOW:
-            return `xdc-gradient-flow ${duration} ${linear} infinite`;
-        case AnimationStyle.SHIMMER:
+    const eased = () => steps > 0 ? shared("eased", easeInOut) : "ease-in-out";
+    switch (layer.type) {
+        case "pan":
+            return `xdc-pan ${duration} ${eased()} infinite alternate`;
+        case "flow":
+            return `xdc-flow ${duration} ${linear} infinite`;
+        case "shimmer":
             // Timing functions apply between keyframes, and the shimmer only moves during the first 60%.
             return `xdc-shimmer ${duration} ${steps > 0 ? `steps(${Math.round(steps * 0.6)})` : "linear"} infinite`;
-        case AnimationStyle.HUE:
-            return `xdc-hue-cycle ${duration} ${linear} infinite`;
-        case AnimationStyle.PULSE:
+        case "hue":
+            return `xdc-hue ${duration} ${linear} infinite`;
+        case "pulse":
             return `xdc-pulse ${duration} ${eased()} infinite alternate`;
         default:
-            return "none";
+            return `xdc-flicker ${duration} ${shared("flicker", flickerCurve)} infinite`;
+    }
+}
+
+/** @param {string} color */
+const colorCss = (color) => color === DIALOGUE_COLOR_STOP ? "var(--character-color)" : color;
+
+/**
+ * Filters rather than text shadows, which are drawn above clipped backgrounds and would muddy gradients.
+ *
+ * @param {Layer} layer
+ * @returns {string[]}
+ */
+function effectFilters(layer) {
+    const color = layer.color && colorCss(layer.color);
+    const shadow = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ blur) => `drop-shadow(${x}px ${y}px ${blur}px ${color})`;
+    switch (layer.type) {
+        case "glow":
+            return [shadow(0, 0, layer.size)];
+        case "neon":
+            return [`brightness(1.2)`, shadow(0, 0, layer.size / 4), shadow(0, 0, layer.size)];
+        case "outline":
+            return [shadow(layer.size, 0, 0), shadow(-layer.size, 0, 0), shadow(0, layer.size, 0), shadow(0, -layer.size, 0)];
+        case "shadow":
+            return [shadow(layer.x, layer.y, layer.blur)];
+        default:
+            return [];
+    }
+}
+
+/**
+ * @param {Layer} layer
+ * @returns {string} Declarations of effects that aren't filters.
+ */
+function effectDeclarations(layer) {
+    switch (layer.type) {
+        case "bold":
+            return "font-weight: bold;";
+        case "spacing":
+            return `letter-spacing: ${layer.size}px;`;
+        case "underline":
+            return `text-decoration: underline ${layer.line} ${layer.size}px ${colorCss(layer.color)}; text-underline-offset: 0.2em; text-decoration-skip-ink: none;`;
+        default:
+            return "";
     }
 }
 
@@ -108,32 +164,35 @@ function animationCss(style, speed, fps, easedStepCounts, factor = 1) {
  * @param {CharacterStyle} options.style
  * @param {ResolvedColors} options.colors
  * @param {number} options.fps
- * @returns {{ css: string, easedStepCounts: Set<number> }}
+ * @returns {{ css: string, variables: Map<string, string> }}
  */
 export function buildCharacterCss({ escapedUid, style, colors, fps }) {
-    /** @type {Set<number>} */
-    const easedStepCounts = new Set();
+    /** @type {Map<string, string>} */
+    const variables = new Map();
     const uidAttr = `[xdc-author_uid="${escapedUid}"]`;
     const mes = `${MES_SELECTOR}${uidAttr}`;
-    const { targets, gradient, effects } = style;
-    const animation = style.animation.style;
-    const { type, angle } = gradient;
+    const { targets, gradient } = style;
+    const { type, angle, banded } = gradient;
+    const effects = enabledLayers(style.effects);
+    const animations = enabledLayers(style.animations);
+    const has = (/** @type {string} */ name) => animations.some(layer => layer.type === name);
 
-    const variables = (/** @type {string} */ name, /** @type {import("./stops.js").ResolvedStop[]} */ stops) =>
+    const gradientCss = (/** @type {import("./stops.js").ResolvedStop[]} */ stops, /** @type {Layer[]} */ moving) => {
+        // Bands can simply repeat. Anything else, or going back and forth, needs a mirrored copy to be seamless.
+        const tile = moving.length === 0 ? null : (banded && moving.every(layer => layer.type === "flow") ? "repeat" : "mirror");
+        return toCssGradient(stops, { type, angle, banded, tile });
+    };
+    const colorVariables = (/** @type {string} */ name, /** @type {import("./stops.js").ResolvedStop[]} */ stops) =>
         stops.slice(1).map((stop, i) => `${name}-${i + 2}: #${stop.color.toHex()};`).join("\n");
-    const glow = effects.glow > 0
-        ? `drop-shadow(0 0 ${effects.glow}px var(--character-color))`
-        : "drop-shadow(0 0 0 transparent)";
 
     let css = `
         ${mes} {
             --character-color: #${colors.dialogue.toHex()};
-            ${variables("--character-color", colors.stops)}
+            ${colorVariables("--character-color", colors.stops)}
             --character-bubble-color: #${colors.bubble.toHex()};
-            ${variables("--character-bubble-color", colors.bubbleStops)}
-            --character-gradient: ${toCssGradient(colors.stops, { type, angle })};
-            --character-bubble-gradient: ${toCssGradient(colors.bubbleStops, { type, angle })};
-            --xdc-glow: ${glow};
+            ${colorVariables("--character-bubble-color", colors.bubbleStops)}
+            --character-gradient: ${gradientCss(colors.stops, [])};
+            --character-bubble-gradient: ${gradientCss(colors.bubbleStops, [])};
         }
     `;
 
@@ -141,37 +200,36 @@ export function buildCharacterCss({ escapedUid, style, colors, fps }) {
         ...(targets.dialogue ? [`${mes} ${MES_TEXT_SELECTOR} q`] : []),
         ...(targets.names ? [`${mes} ${NAME_SELECTOR}`] : []),
     ];
-    const isGradientAnimation = animation === AnimationStyle.PAN || animation === AnimationStyle.FLOW;
+    const gradientMoves = animations.filter(layer => layer.type === "pan" || layer.type === "flow");
 
     if (textSelectors.length > 0) {
         const textSelector = textSelectors.join(",\n");
         const descendantSelector = textSelectors.map(selector => `${selector} *`).join(",\n");
-        const animatesGradient = gradient.text && isGradientAnimation;
-        const usesShimmer = animation === AnimationStyle.SHIMMER;
+        const textMoves = gradient.text ? gradientMoves : [];
+        const filters = effects.flatMap(effectFilters);
 
         css += `
             ${textSelector} {
                 color: var(--character-color);
-                ${effects.glow > 0 ? "filter: var(--xdc-glow);" : ""}
+                ${filters.length > 0 ? `filter: ${filters.join(" ")};` : ""}
+                ${effects.map(effectDeclarations).filter(Boolean).join("\n")}
             }
         `;
-        if (effects.bold && targets.dialogue) {
-            css += `${mes} ${MES_TEXT_SELECTOR} q { font-weight: bold; }`;
-        }
 
         // Text is painted with a clipped background when it has a gradient or a shimmer.
-        if (gradient.text || usesShimmer) {
-            const base = gradient.text
-                ? toCssGradient(colors.stops, { type, angle, mirror: animatesGradient })
-                : "linear-gradient(var(--character-color), var(--character-color))";
-            const backgroundImage = usesShimmer
-                ? `linear-gradient(110deg, transparent 40%, rgba(255, 255, 255, 0.75) 50%, transparent 60%), ${base}`
-                : base;
-            const backgroundSize = usesShimmer ? "250% 100%, 100% 100%" : (animatesGradient ? "200% 100%" : "100% 100%");
+        if (gradient.text || has("shimmer")) {
+            const layers = [
+                ...(has("shimmer") ? [["linear-gradient(110deg, transparent 40%, rgba(255, 255, 255, 0.75) 50%, transparent 60%)", "250% 100%", "var(--xdc-shimmer) 0"]] : []),
+                gradient.text
+                    ? [gradientCss(colors.stops, textMoves), textMoves.length > 0 ? "200% 100%" : "100% 100%", textMoves.length > 0 ? GRADIENT_POSITION : "0 0"]
+                    : ["linear-gradient(var(--character-color), var(--character-color))", "100% 100%", "0 0"],
+            ];
+            const join = (/** @type {number} */ index) => layers.map(layer => layer[index]).join(", ");
             css += `
                 ${textSelector} {
-                    background-image: ${backgroundImage};
-                    background-size: ${backgroundSize};
+                    background-image: ${join(0)};
+                    background-size: ${join(1)};
+                    background-position: ${join(2)};
                     background-repeat: repeat;
                     -webkit-background-clip: text;
                     background-clip: text;
@@ -186,10 +244,22 @@ export function buildCharacterCss({ escapedUid, style, colors, fps }) {
             `;
         }
 
-        if (animation !== AnimationStyle.NONE && (animatesGradient || !isGradientAnimation)) {
+        const running = animations.filter(layer => !gradientMoves.includes(layer) || gradient.text);
+        if (running.length > 0) {
+            // Each animation has its own variable, so they can be combined instead of replacing each other.
+            const animatedFilters = [
+                ...filters,
+                ...(has("pulse") ? ["drop-shadow(0 0 calc(var(--xdc-pulse) * 0.35em) var(--xdc-pulse-color))", "brightness(calc(1 + var(--xdc-pulse) * 0.25))"] : []),
+                ...(has("hue") ? ["hue-rotate(var(--xdc-hue))"] : []),
+            ];
+            const flicker = animations.find(layer => layer.type === "flicker");
             css += `
                 @media (prefers-reduced-motion: no-preference) {
-                    ${textSelector} { animation: ${animationCss(animation, style.animation.speed, fps, easedStepCounts)}; }
+                    ${textSelector} {
+                        animation: ${running.map(layer => animationCss(layer, fps, variables)).join(", ")};
+                        ${animatedFilters.length > filters.length ? `filter: ${animatedFilters.join(" ")};` : ""}
+                        ${flicker ? `opacity: calc(1 - var(--xdc-flicker) * ${flicker.strength / 100});` : ""}
+                    }
                 }
             `;
         }
@@ -206,26 +276,24 @@ export function buildCharacterCss({ escapedUid, style, colors, fps }) {
 
     if (targets.bubbles) {
         const bubble = `${BUBBLE_SELECTOR}${uidAttr}`;
-        const animates = gradient.bubbles && style.animation.bubbles && isGradientAnimation;
-        const bubbleGradient = animates
-            ? toCssGradient(colors.bubbleStops, { type, angle, mirror: true })
-            : "var(--character-bubble-gradient)";
+        const bubbleMoves = gradient.bubbles ? gradientMoves.filter(layer => layer.bubbles) : [];
+        const bubbleGradient = bubbleMoves.length > 0 ? gradientCss(colors.bubbleStops, bubbleMoves) : "var(--character-bubble-gradient)";
         css += `
             ${bubble} {
                 background-color: var(--character-bubble-color) !important;
                 border-color: var(--character-bubble-color) !important;
                 ${gradient.bubbles ? `background-image: ${bubbleGradient} !important;` : ""}
-                ${animates ? "background-size: 200% 100%;" : ""}
+                ${bubbleMoves.length > 0 ? `background-size: 200% 100%; background-position: ${GRADIENT_POSITION};` : ""}
             }
         `;
-        if (animates) {
+        if (bubbleMoves.length > 0) {
             css += `
                 @media (prefers-reduced-motion: no-preference) {
-                    ${bubble} { animation: ${animationCss(animation, style.animation.speed, fps, easedStepCounts, BUBBLE_DURATION_FACTOR)}; }
+                    ${bubble} { animation: ${bubbleMoves.map(layer => animationCss(layer, fps, variables, BUBBLE_DURATION_FACTOR)).join(", ")}; }
                 }
             `;
         }
     }
 
-    return { css, easedStepCounts };
+    return { css, variables };
 }

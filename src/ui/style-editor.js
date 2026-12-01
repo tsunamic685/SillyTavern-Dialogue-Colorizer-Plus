@@ -1,4 +1,5 @@
-import { AnimationStyle, ColorSource, GradientSource, GradientType, MAX_GRADIENT_COLORS, MIN_GRADIENT_COLORS } from "../style/constants.js";
+import { ColorSource, GradientSource, GradientType, MAX_GRADIENT_COLORS, MIN_GRADIENT_COLORS } from "../style/constants.js";
+import { ANIMATIONS, EFFECTS } from "../style/layers.js";
 import { createDefaultStyle, isDefaultStyle, stylesEqual } from "../style/schema.js";
 import { resolveDialogueColor, resolveGradientStops } from "../style/resolve.js";
 import { evenlySpacedStops, DIALOGUE_COLOR_STOP } from "../style/stops.js";
@@ -10,6 +11,7 @@ import { getAvatarPalette } from "../st/palettes.js";
 import { STCharacter } from "../st/STCharacter.js";
 import { createButton, createCheckbox, createColorInput, createRange, createRow, createSelect, h, uniqueId } from "./controls.js";
 import { createGradientEditor } from "./gradient-editor.js";
+import { createLayerList } from "./layer-list.js";
 
 /**
  * @typedef {import("../style/schema.js").CharacterStyle} CharacterStyle
@@ -26,15 +28,6 @@ import { createGradientEditor } from "./gradient-editor.js";
  * @property {(stChar: STCharacter) => Promise<ColorSuggestion>} suggestColors
  * @property {(message: string, type: "error" | "warning" | "success" | "info") => void} notify
  */
-
-export const ANIMATION_OPTIONS = /** @type {[string, string][]} */ ([
-    [AnimationStyle.NONE, "None"],
-    [AnimationStyle.PAN, "Pan (slide back and forth)"],
-    [AnimationStyle.FLOW, "Flow (scroll continuously)"],
-    [AnimationStyle.SHIMMER, "Shimmer"],
-    [AnimationStyle.HUE, "Hue Cycle"],
-    [AnimationStyle.PULSE, "Pulse (glow)"],
-]);
 
 /** The tab to show next time, so switching between characters keeps your place. */
 let lastTab = "color";
@@ -208,6 +201,7 @@ class StyleEditor {
         this.#avatarSwatch.style.backgroundColor = `#${palette.primary.toHex()}`;
         this.#avatarSwatch.title = `#${palette.primary.toHex()}`;
         this.#gradientEditor.setDialogueColor(`#${dialogue.toHex()}`);
+        this.#gradientEditor.setBanded(style.gradient.banded);
         this.#gradientEditor.setStops(stops);
     }
 
@@ -415,6 +409,10 @@ class StyleEditor {
             })), isAutomatic),
             this.#gradientEditor.element,
             this.#when(this.#hint("These colors are automatic. Editing them switches to a custom gradient."), isAutomatic),
+            this.#add(createCheckbox({
+                label: "Color bands (no transitions)", title: "Shows the colors as solid bands instead of blending them.",
+                ...this.#bind(s => s.gradient.banded, (s, v) => s.gradient.banded = v),
+            })),
             this.#add(createSelect({
                 label: "Shape", options: [[GradientType.LINEAR, "Linear"], [GradientType.RADIAL, "Radial (from center)"], [GradientType.CONIC, "Conic (around center)"]],
                 ...this.#bind(s => s.gradient.type, (s, v) => s.gradient.type = v),
@@ -435,34 +433,35 @@ class StyleEditor {
     }
 
     #createAnimationTab() {
-        const movesGradient = () => this.#style.animation.style === AnimationStyle.PAN || this.#style.animation.style === AnimationStyle.FLOW;
         return this.#panel(
-            this.#add(createSelect({
-                label: "Animation", title: "Turned off automatically if your system asks for reduced motion.",
-                options: ANIMATION_OPTIONS, ...this.#bind(s => s.animation.style, (s, v) => s.animation.style = v),
+            this.#add(createLayerList({
+                noun: "animation", definitions: ANIMATIONS, get: () => this.#style.animations,
+                change: update => this.#change(style => update(style.animations)),
+                getWarning: layer => this.#getAnimationWarning(layer),
             })),
-            this.#when(this.#warning("This animation moves a gradient. Turn on ", h("b", {}, "Gradient → Text"), " to see it."),
-                () => movesGradient() && !this.#style.gradient.text && !(this.#style.gradient.bubbles && this.#style.animation.bubbles)),
-            this.#when(this.#add(createRange({
-                label: "Duration", title: "Seconds per cycle. Lower is faster. Rounded slightly to fit the frame rate.",
-                min: 1, max: 20, step: 0.5, format: v => `${v}s`, ...this.#bind(s => s.animation.speed, (s, v) => s.animation.speed = v),
-            })), () => this.#style.animation.style !== AnimationStyle.NONE),
-            this.#when(this.#add(createCheckbox({
-                label: "Animate bubble gradients too", title: "At half speed.",
-                ...this.#bind(s => s.animation.bubbles, (s, v) => s.animation.bubbles = v),
-            })), () => movesGradient() && this.#style.targets.bubbles && this.#style.gradient.bubbles),
-            this.#hint("The frame rate limit is in Extensions → Dialogue Colorizer."),
+            this.#hint("Turned off if your system asks for reduced motion. The frame rate limit is in Extensions → Dialogue Colorizer."),
         );
     }
 
+    /** @param {import("../style/layers.js").Layer} layer */
+    #getAnimationWarning(layer) {
+        const { gradient, targets } = this.#style;
+        const needsGradient = ANIMATIONS[layer.type].needsGradient;
+        if (needsGradient && !gradient.text && !(layer.bubbles && gradient.bubbles)) {
+            return "This moves a gradient. Turn on Gradient → Text to see it.";
+        }
+        if (needsGradient && layer.bubbles && !(gradient.bubbles && targets.bubbles)) {
+            return "To see it on bubbles, turn on Gradient → Bubbles and Color → Bubbles.";
+        }
+        return null;
+    }
+
     #createEffectsTab() {
-        return this.#panel(
-            this.#add(createRange({
-                label: "Glow", title: "A soft glow around colored text, in the character's color.",
-                min: 0, max: 10, step: 1, format: v => v === 0 ? "Off" : `${v}px`, ...this.#bind(s => s.effects.glow, (s, v) => s.effects.glow = v),
-            })),
-            this.#add(createCheckbox({ label: "Bold dialogue", ...this.#bind(s => s.effects.bold, (s, v) => s.effects.bold = v) })),
-        );
+        return this.#panel(this.#add(createLayerList({
+            noun: "effect", definitions: EFFECTS, get: () => this.#style.effects,
+            change: update => this.#change(style => update(style.effects)),
+            getWarning: () => null,
+        })));
     }
 
     #createAiTab() {

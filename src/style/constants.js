@@ -22,20 +22,6 @@ export const GradientType = Object.freeze({
     CONIC: "conic",
 });
 
-export const AnimationStyle = Object.freeze({
-    NONE: "none",
-    /** Slide the gradient back and forth (needs a gradient). */
-    PAN: "pan",
-    /** Scroll the gradient continuously in one direction (needs a gradient). */
-    FLOW: "flow",
-    /** A light band sweeps across the text. */
-    SHIMMER: "shimmer",
-    /** Cycle through all hues. */
-    HUE: "hue",
-    /** Gently pulse a glow in the character's color. */
-    PULSE: "pulse",
-});
-
 export const DEFAULT_COLOR_HEX = "#e18a24";
 export const DEFAULT_GRADIENT_END_HEX = "#b45ce1";
 

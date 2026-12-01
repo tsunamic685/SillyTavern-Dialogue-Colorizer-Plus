@@ -5,7 +5,7 @@ The plan for the rewrite, which is in **alpha** on the `rewrite` branch. `legacy
 ## Principles
 - **Styles belong to characters.** There are no global style settings. Characters that were never edited use their avatar's color on dialogue.
 - **The extension panel only has core settings**: things that depend on the user's device or theme, like the frame rate, not on a character.
-- **Anything the user can do in the editor, an AI can do too when given a prompt.** It can't change the extension settings, as that would be more destructive. Every new option goes into the style schema (`src/style/schema.js`), where it's validated, so the editor, slash commands and AI can all use it.
+- **Anything the user can do in the editor, an AI can do too when given a prompt.** It can't change the extension settings, as that would be more destructive. Every new option goes into the style schema (`src/style/schema.js`, with effects and animations described in `src/style/layers.js`), where it's validated, so the editor, slash commands and AI can all use it.
 - **Going back to `legacy` keeps working.** Version 1's settings are read, never changed.
 
 ## Done
@@ -15,10 +15,10 @@ The plan for the rewrite, which is in **alpha** on the `rewrite` branch. `legacy
 - [x] All style options per character or persona, with migration from version 1
 
 ## Next
-The order is proposed, not agreed yet.
+In order of complexity.
 
-1. [ ] **Color banding:** gradients without transitions between colors
-2. [ ] **Effects:** additional effects that can be stacked on top of each other
+1. [x] **Color banding:** gradients without transitions between colors
+2. [x] **Effects:** additional effects that can be stacked on top of each other: neon, outline, shadow, underline, letter spacing and flicker. Animations can be combined too.
 3. [ ] **Fonts:** a font picker for Google Fonts
 4. [ ] **AI expansion:** anything the user can do in the editor, an AI can do when given a prompt
     - [ ] Designs full styles: colors, gradient, font, effects and animation
@@ -29,7 +29,20 @@ The order is proposed, not agreed yet.
     - [ ] Decide what else is renamed: the settings key, the folder, slash commands and CSS names. Renaming the settings key needs another migration, so it's best done before leaving alpha.
     - [ ] Decide how existing installs move over
 
+## Requested
+Agreed, but not scheduled yet.
+
+- [ ] **Text and bubbles:** customize them separately
+- [ ] **Reset:** ask for confirmation first, with a clear warning that all work on that character is reset
+- [ ] **Gradient editor:** show clearly when a button is selected
+- [ ] **Shimmering stars:** an effect like a starry night sky moving through the text
+
+After the dialogue features are complete:
+
+- [ ] **Theme editor:** CSS styling and themes, also with an AI rewrite feature
+
 ## Before leaving alpha
+- [ ] Test streaming, with a local LLM
 - [ ] Test group chats
 - [ ] Test renaming, duplicating and deleting real characters and personas
 - [ ] Test a real AI connection
@@ -45,7 +58,7 @@ Suggested, not agreed yet.
 - **Sharing:** export and import styles, or save them inside the character card
 - **Several characters:** edit more than one at once, give a group a matching set of distinct colors, and warn when two characters in a group are hard to tell apart
 - **Fonts:** only download the fonts that characters use, with local or self-hosted fonts as an option, as Google sees the IP address of anyone who loads its fonts. Size, spacing and weight per character.
-- **Effects:** layers that can be reordered and turned off. Mark the ones that use a lot of GPU. Candidates: outline, shadow, neon, underline, letter spacing, flicker, wave, typewriter, glitch, texture or image fill
+- **Effects:** more of them. Candidates: wave, typewriter, glitch, texture or image fill
 - **Banding:** a set number of equal bands, as well as hard edges between the existing colors
 - **Editor:** keep the chat undimmed while it's open, and an undo that survives closing it
 - **Thoughts:** a style separate from dialogue and narration

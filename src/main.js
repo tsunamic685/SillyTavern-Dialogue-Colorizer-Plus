@@ -8,7 +8,8 @@ import { eventSource, event_types, extension_settings, getContext, power_user, s
 import { forgetAvatarPalette } from "./st/palettes.js";
 import { CharacterType, STCharacter } from "./st/STCharacter.js";
 import { alignAnimationStart, StyleSheets } from "./st/stylesheets.js";
-import { AnimationStyle, ColorSource, GradientSource } from "./style/constants.js";
+import { ColorSource, GradientSource } from "./style/constants.js";
+import { ANIMATIONS, createLayer } from "./style/layers.js";
 import { createDefaultStyle } from "./style/schema.js";
 import { DIALOGUE_COLOR_STOP, evenlySpacedStops, normalizeHex } from "./style/stops.js";
 import { addEntryButtons } from "./ui/entry-buttons.js";
@@ -109,7 +110,7 @@ const gradientOf = (stChar) => store.getStyle(stChar).gradient;
 const slashCommandApi = {
     resolveTarget: resolveSlashCommandTarget,
     gradientModes: ["default", "off", "text", "bubbles", "both"],
-    animationStyles: ["default", ...Object.values(AnimationStyle)],
+    animationStyles: ["default", "none", ...Object.keys(ANIMATIONS)],
     async getDialogueColor(/** @type {STCharacter} */ stChar) {
         const colors = await styleSheets.resolveColors(stChar);
         return colors ? `#${colors.dialogue.toHex()}` : "";
@@ -150,7 +151,7 @@ const slashCommandApi = {
         });
     },
     setAnimation(/** @type {STCharacter} */ stChar, /** @type {string} */ name) {
-        store.updateStyle(stChar, style => style.animation.style = name === "default" ? AnimationStyle.NONE : name);
+        store.updateStyle(stChar, style => style.animations = Object.hasOwn(ANIMATIONS, name) ? [createLayer(ANIMATIONS, name)] : []);
     },
     suggest: suggestColors,
     applySuggestion(/** @type {STCharacter} */ stChar, /** @type {any} */ suggestion) {

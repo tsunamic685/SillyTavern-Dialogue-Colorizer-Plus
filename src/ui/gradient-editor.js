@@ -1,5 +1,5 @@
 import { ExColor } from "../lib/ExColor.js";
-import { clamp, DIALOGUE_COLOR_STOP, normalizeHex, sanitizeStops } from "../style/stops.js";
+import { clamp, DIALOGUE_COLOR_STOP, evenlyBandedStops, evenlySpacedStops, normalizeHex, sanitizeStops, toBands } from "../style/stops.js";
 import { createColorInput } from "./controls.js";
 
 /** @typedef {import("../style/stops.js").GradientStop} GradientStop */
@@ -19,13 +19,14 @@ function resolveStopColor(stop, dialogueHex) {
 /**
  * @param {GradientStop[]} sortedStops
  * @param {string} dialogueHex
+ * @param {boolean} banded
  * @returns {string} A left-to-right CSS linear-gradient for previews.
  */
-function toPreviewCss(sortedStops, dialogueHex) {
+function toPreviewCss(sortedStops, dialogueHex, banded) {
     if (sortedStops.length === 0) {
         return "none";
     }
-    const parts = sortedStops.map(stop => {
+    const parts = (banded ? toBands(sortedStops) : sortedStops).map(stop => {
         const { r, g, b } = resolveStopColor(stop, dialogueHex).toRgb();
         return `rgba(${r}, ${g}, ${b}, ${stop.opacity / 100}) ${stop.position}%`;
     });
@@ -62,6 +63,7 @@ function sampleGradient(sortedStops, position, dialogueHex) {
  * @typedef {object} GradientEditor
  * @property {HTMLDivElement} element
  * @property {(stops: GradientStop[]) => void} setStops Replaces the stops shown, without calling `onChange`.
+ * @property {(banded: boolean) => void} setBanded Whether colors are shown as bands, without transitions.
  * @property {(hex: string) => void} setDialogueColor Sets the color shown for "Dialogue Color" stops.
  */
 
@@ -86,6 +88,7 @@ export function createGradientEditor({ id, onChange, dialogueColorHex = "#e18a24
     let stops = [];
     let selectedIndex = 0;
     let dialogueHex = dialogueColorHex;
+    let banded = false;
     /** Markers are re-rendered while dragging, so the release can fire a stray click on the track; ignore it. */
     let suppressClickUntil = 0;
 
@@ -145,10 +148,10 @@ export function createGradientEditor({ id, onChange, dialogueColorHex = "#e18a24
         render();
         emitChange();
     });
-    const distributeButton = createActionButton("fa-arrows-left-right-to-line", "Space evenly", "Spread the colors out evenly, keeping their order.", () => {
+    const distributeButton = createActionButton("fa-arrows-left-right-to-line", "Space evenly", "Spread the colors out evenly, keeping their order. Bands become equally wide.", () => {
         const order = stops.map((stop, index) => ({ stop, index })).sort((a, b) => a.stop.position - b.stop.position);
-        const last = Math.max(1, order.length - 1);
-        order.forEach(({ stop }, i) => stop.position = Math.round((i / last) * 1000) / 10);
+        const spaced = (banded ? evenlyBandedStops : evenlySpacedStops)(order.map(({ stop }) => stop.color));
+        order.forEach(({ stop }, i) => stop.position = spaced[i].position);
         render();
         emitChange();
     });
@@ -258,7 +261,7 @@ export function createGradientEditor({ id, onChange, dialogueColorHex = "#e18a24
 
     function render() {
         const sorted = getSortedStops();
-        barFill.style.backgroundImage = toPreviewCss(sorted, dialogueHex);
+        barFill.style.backgroundImage = toPreviewCss(sorted, dialogueHex, banded);
 
         track.replaceChildren(...stops.map((stop, index) => createMarker(stop, index)));
 
@@ -405,6 +408,12 @@ export function createGradientEditor({ id, onChange, dialogueColorHex = "#e18a24
             stops = sanitizeStops(newStops);
             selectedIndex = clamp(selectedIndex, 0, Math.max(0, stops.length - 1));
             render();
+        },
+        setBanded(value) {
+            if (value !== banded) {
+                banded = value;
+                render();
+            }
         },
         setDialogueColor(hex) {
             const normalized = normalizeHex(hex);

@@ -1,4 +1,5 @@
-import { AnimationStyle, ColorSource, DEFAULT_COLOR_HEX, GradientSource } from "../style/constants.js";
+import { ColorSource, DEFAULT_COLOR_HEX, GradientSource } from "../style/constants.js";
+import { ANIMATIONS, createLayer } from "../style/layers.js";
 import { sanitizeStyle, isDefaultStyle } from "../style/schema.js";
 import { DIALOGUE_COLOR_STOP, evenlySpacedStops, normalizeHex, sanitizeStops } from "../style/stops.js";
 
@@ -64,8 +65,8 @@ function getGlobalStyle(v1) {
     }
 
     const source = { avatar_secondary: GradientSource.AVATAR, static_color: GradientSource.CUSTOM }[gradient.endColorSource] ?? GradientSource.HUE;
-    const animationStyle = gradient.animate === true && (animation.style ?? AnimationStyle.NONE) === AnimationStyle.NONE
-        ? AnimationStyle.PAN
+    const animationStyle = gradient.animate === true && (animation.style ?? "none") === "none"
+        ? "pan"
         : animation.style;
 
     return sanitizeStyle({
@@ -88,16 +89,18 @@ function getGlobalStyle(v1) {
             stops,
         },
         animation: { style: animationStyle, speed: animation.speed, bubbles: animation.bubbles },
+        // Sanitizing turns the old animation and effects into layers.
         effects: v1.effects,
     });
 }
 
 /**
  * @param {any} globalStyle
+ * @param {any} v1Animation
  * @param {any} colorSettings
  * @param {string} avatarName
  */
-function getCharacterStyle(globalStyle, colorSettings, avatarName) {
+function getCharacterStyle(globalStyle, v1Animation, colorSettings, avatarName) {
     const style = structuredClone(globalStyle);
 
     const hasOverrideColor = getOverride(colorSettings, "colorOverrides", avatarName) !== undefined;
@@ -126,8 +129,12 @@ function getCharacterStyle(globalStyle, colorSettings, avatarName) {
     }
 
     const animation = getOverride(colorSettings, "animationOverrides", avatarName);
-    if (Object.values(AnimationStyle).includes(animation)) {
-        style.animation.style = animation;
+    if (animation === "none") {
+        style.animations = [];
+    }
+    else if (typeof animation === "string" && Object.hasOwn(ANIMATIONS, animation)) {
+        const { speed, bubbles } = asObject(v1Animation);
+        style.animations = [createLayer(ANIMATIONS, animation, { speed, bubbles })];
     }
     return sanitizeStyle(style);
 }
@@ -149,7 +156,7 @@ export function migrateV1(v1Settings) {
         /** @type {Record<string, any>} */
         const styles = {};
         for (const avatarName of avatarNames) {
-            const style = getCharacterStyle(globalStyle, colorSettings, avatarName);
+            const style = getCharacterStyle(globalStyle, v1.animation, colorSettings, avatarName);
             if (!isDefaultStyle(style)) {
                 styles[avatarName] = style;
             }

@@ -43,14 +43,14 @@ test("the global look is copied, and overrides win", () => {
     const { "a.png": a, "b.png": b, "c.png": c } = styles.character;
     assert.deepEqual(a.targets, { dialogue: true, names: true, narration: true, bubbles: false });
     assert.equal(a.narrationStrength, 70);
-    assert.deepEqual(a.effects, { glow: 3, bold: true });
+    assert.deepEqual(a.effects.map(layer => [layer.type, layer.size]), [["glow", 3], ["bold", undefined]]);
     assert.deepEqual(a.color, { source: "custom", custom: "#00ff00" });
     assert.deepEqual([a.gradient.text, a.gradient.bubbles, a.gradient.source, a.gradient.type], [true, false, "custom", "radial"]);
     assert.equal(a.gradient.stops[0].color, "#ff0000");
-    assert.deepEqual(a.animation, { style: "flow", speed: 7, bubbles: true });
+    assert.deepEqual(a.animations, [{ type: "flow", enabled: true, speed: 7, bubbles: true }]);
     assert.deepEqual([b.gradient.text, b.gradient.bubbles, b.gradient.source, b.gradient.count], [false, false, "avatar", 4]);
-    assert.equal(b.animation.style, "pulse");
-    assert.deepEqual([c.gradient.text, c.gradient.bubbles, c.animation.style], [true, true, "none"]);
+    assert.equal(b.animations[0].type, "pulse");
+    assert.deepEqual([c.gradient.text, c.gradient.bubbles, c.animations.length], [true, true, 0]);
 });
 
 test("older formats", () => {
@@ -63,7 +63,7 @@ test("older formats", () => {
     }));
     const a = styles.character["a.png"];
     assert.deepEqual([a.targets.dialogue, a.targets.bubbles], [true, true]);
-    assert.equal(a.animation.style, "pan");
+    assert.equal(a.animations[0].type, "pan");
     assert.equal(a.color.source, "none");
     assert.deepEqual(a.gradient.stops.map(stop => stop.color), ["dialogue", "#00ff00"]);
     assert.deepEqual(styles.persona["p.png"].gradient.stops.map(stop => stop.color), ["dialogue", "#111111", "#222222"]);
@@ -91,26 +91,26 @@ test("styles are separate, and the default style isn't stored", () => {
     const store = new SettingsStore(all, () => {});
     const changes = [];
     const stop = store.onStyleChanged(change => changes.push(change.character.uid));
-    store.updateStyle(ref("a.png"), style => style.effects.bold = true);
+    store.updateStyle(ref("a.png"), style => style.narrationStrength = 10);
     assert.ok(!store.hasStyle(ref("a.png", "persona")));
     assert.ok(isDefaultStyle(store.getStyle(ref("b.png"))));
-    store.getStyle(ref("a.png")).effects.bold = false;
-    assert.equal(store.getStyle(ref("a.png")).effects.bold, true);
-    store.updateStyle(ref("a.png"), style => style.effects.bold = false);
+    store.getStyle(ref("a.png")).narrationStrength = 20;
+    assert.equal(store.getStyle(ref("a.png")).narrationStrength, 10);
+    store.updateStyle(ref("a.png"), style => style.narrationStrength = 50);
     assert.ok(!store.hasStyle(ref("a.png")));
     stop();
-    store.updateStyle(ref("a.png"), style => style.effects.bold = true);
+    store.updateStyle(ref("a.png"), style => style.narrationStrength = 10);
     assert.deepEqual(changes, ["character|a.png", "character|a.png"]);
     assert.ok(!store.hasStyle(ref("toString")));
 });
 
 test("styles follow renamed, duplicated and deleted characters", () => {
     const store = new SettingsStore({}, () => {});
-    store.updateStyle(ref("a.png"), style => style.effects.glow = 4);
+    store.updateStyle(ref("a.png"), style => style.narrationStrength = 30);
     store.moveStyle("character", "a.png", "b.png");
     assert.ok(!store.hasStyle(ref("a.png")));
     store.moveStyle("character", "b.png", "c.png", true);
-    assert.equal(store.getStyle(ref("c.png")).effects.glow, 4);
+    assert.equal(store.getStyle(ref("c.png")).narrationStrength, 30);
     store.moveStyle("character", "b.png", null);
     assert.deepEqual(store.listStyled(), [{ type: "character", avatarName: "c.png" }]);
 });
