@@ -25,6 +25,8 @@ In order of complexity.
 4. [ ] **AI expansion:** anything the user can do in the editor, an AI can do when given a prompt
     - [ ] Designs full styles: colors, gradient, font, effects and animation
     - [ ] Revises styles from instructions like "make it colder and spookier"
+    - [ ] The user selects how much the AI may change with each request
+    - [ ] The user picks the model
     - [ ] Copes better with small models, which often ignore the format: keep to the requested number of colors, and retry
 5. [ ] **Separate project:** potentially leave the fork under a new name, as it does more than colorize dialogue
     - [ ] Decide on it, and on a name (e.g. "Dialogue Styles"; check that it isn't taken)
@@ -38,10 +40,10 @@ Done in between the increments above, or not scheduled yet.
 - [x] **Text and bubbles:** an option to separate them, so they're customized completely independently (colors, gradient, animations, effects)
 - [x] **Reset:** ask for confirmation first, with a clear warning that all work on that character is reset
 - [x] **Gradient editor:** show clearly what's selected
-- [ ] **Shimmering stars:** an effect like a starry night sky moving through the text
+- [ ] **Shimmering stars:** an effect with individual shimmering stars
 
-- [ ] **Effects:** more customization, like the color of the shimmer
-- [ ] **Reference:** a button that shows the avatar of the character or persona, e.g. to pick colors from it
+- [x] **Effects:** more customization, like the color of the shimmer
+- [x] **Reference:** a button that shows the avatar of the character or persona, e.g. to pick colors from it
 - [ ] **Vision:** if the model can see images, optionally send it an image of the text, to revise it; or an image of e.g. handwriting, to recreate it as closely as possible
 - [ ] **Console:** view and edit the raw code of effects, and paste existing ones. Only styles, never scripts, and nothing that loads from other sites, as pasted code may come from others.
 

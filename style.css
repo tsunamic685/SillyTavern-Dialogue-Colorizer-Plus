@@ -319,6 +319,22 @@ div.dc-group,
     opacity: 0.5;
 }
 
+.dc-layer-more > summary {
+    width: fit-content;
+    font-size: 0.9em;
+    opacity: 0.7;
+    cursor: pointer;
+}
+
+.dc-layer-more > summary:hover,
+.dc-layer-more[open] > summary {
+    opacity: 1;
+}
+
+.dc-layer-more > .dc-group-body {
+    padding-top: 6px;
+}
+
 .dc-layer-color {
     display: flex;
     flex-wrap: wrap;
@@ -640,6 +656,119 @@ div.dc-group,
     opacity: 0.7;
 }
 
+.dc-preview > .xdc-preview-mes {
+    flex: 1 1 260px;
+    min-width: 0;
+}
+
+.dc-reference {
+    display: flex;
+    flex: 0 1 200px;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.dc-reference-image img {
+    display: block;
+    max-width: 100%;
+    max-height: 24vh;
+    margin: 0 auto;
+    border-radius: 8px;
+    cursor: crosshair;
+}
+
+.dc-reference-empty {
+    visibility: hidden;
+}
+
+/* The same height for every text, so the picture doesn't move. */
+.dc-reference-info > .dc-hint {
+    display: block;
+    min-height: 4.2em;
+}
+
+.dc-reference-info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+/* Inside the editor there's nothing to move, and the button closes it. */
+.dc-reference:not(.dc-reference-floating) > .dc-reference-bar {
+    display: none;
+}
+
+/* To the left of the editor. Overrides how browsers show popovers. */
+.dc-reference-floating {
+    position: fixed;
+    inset: auto;
+    max-width: 50vw;
+    max-height: calc(100dvh - 16px);
+    margin: 0;
+    padding: 6px;
+    overflow: hidden;
+    resize: horizontal;
+    color: var(--SmartThemeBodyColor, inherit);
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 10px;
+    background-color: var(--SmartThemeBlurTintColor, #171717);
+}
+
+@supports (color: rgb(from red r g b / 1)) {
+    .dc-reference-floating {
+        background-color: rgb(from var(--SmartThemeBlurTintColor, #171717) r g b / 1);
+    }
+}
+
+.dc-reference-floating .dc-reference-image {
+    min-height: 0;
+}
+
+.dc-reference-floating .dc-reference-image img {
+    max-height: calc(100dvh - 190px);
+}
+
+.dc-reference-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: move;
+    touch-action: none;
+}
+
+.dc-editor-popup.dc-editor-right {
+    margin-right: 8px;
+}
+
+@media (max-width: 600px) {
+    .dc-reference {
+        flex: 1 1 100%;
+        flex-direction: row;
+        gap: 10px;
+    }
+
+    .dc-reference-image {
+        flex: none;
+    }
+
+    .dc-reference-image img {
+        max-width: 50vw;
+        max-height: 17vh;
+    }
+}
+
+.dc-reference-picked {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.dc-editor .menu_button[aria-pressed="true"] {
+    border-color: var(--SmartThemeQuoteColor, #e18a24);
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 40%, transparent);
+}
+
 .dc-tabs {
     display: flex;
     flex-wrap: wrap;
@@ -726,6 +855,7 @@ div.dc-group,
 }
 
 .dc-tab-panel[hidden],
+.dc-reference[hidden],
 .dc-ai-result[hidden] {
     display: none;
 }
@@ -738,10 +868,14 @@ div.dc-group,
 
 /* Stays in view while scrolling. */
 .dc-preview {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px;
     position: sticky;
     top: 0;
     z-index: 2;
-    max-height: 30vh;
+    max-height: 40vh;
     overflow-y: auto;
     padding: 6px 0;
     background-color: var(--SmartThemeBlurTintColor, #171717);

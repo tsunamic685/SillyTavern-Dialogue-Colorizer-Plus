@@ -36,8 +36,8 @@ test("sanitizing repairs values and drops unknown keys", () => {
     assert.equal(style.gradient.count, 4);
     assert.equal(style.gradient.stops.length, 2);
     assert.equal(style.gradient.type, "linear");
-    assert.deepEqual(style.animations, [{ type: "flow", enabled: true, speed: 4, bubbles: false }]);
-    assert.deepEqual(style.effects, [{ type: "glow", enabled: true, size: 1, color: "dialogue" }]);
+    assert.deepEqual(style.animations, [createLayer(ANIMATIONS, "flow")]);
+    assert.deepEqual(style.effects, [createLayer(EFFECTS, "glow", { size: 1 })]);
     assert.ok(!("extra" in style));
 });
 
@@ -179,7 +179,7 @@ test("effects stack in order", async () => {
     assert.ok(b.indexOf("#000000") > b.indexOf("0px 0px 5px #ff0000"));
 
     const { css } = await build(style => style.effects = ["bold", "spacing", "underline"].map(type => createLayer(EFFECTS, type)));
-    assert.match(css, /font-weight: bold/);
+    assert.match(css, /font-weight: 700/);
     assert.match(css, /letter-spacing: 1px/);
     assert.match(css, /underline solid 1px var\(--character-color\)/);
     assert.ok(!css.includes("filter:"));
@@ -222,8 +222,8 @@ test("layers: every type has valid defaults, and lists are limited", () => {
 
 test("styles of the first alpha are converted", () => {
     const style = sanitizeStyle({ animation: { style: "pan", speed: 7, bubbles: true }, effects: { glow: 3, bold: true } });
-    assert.deepEqual(style.animations, [{ type: "pan", enabled: true, speed: 7, bubbles: true }]);
-    assert.deepEqual(style.effects, [{ type: "glow", enabled: true, size: 3, color: "dialogue" }, { type: "bold", enabled: true }]);
+    assert.deepEqual(style.animations, [createLayer(ANIMATIONS, "pan", { speed: 7, bubbles: true })]);
+    assert.deepEqual(style.effects, [createLayer(EFFECTS, "glow", { size: 3 }), createLayer(EFFECTS, "bold")]);
     assert.deepEqual(sanitizeStyle(style), style);
     assert.deepEqual(sanitizeStyle({ animation: { style: "none" }, effects: { glow: 0, bold: false } }), createDefaultStyle());
 });
@@ -293,3 +293,35 @@ test("bubble layers have valid defaults", () => {
     }
 });
 
+test("options of effects and animations", async () => {
+    const cssOf = async (key, type, values, change = () => {}) =>
+        (await build(style => { style.gradient.text = true; style[key] = [createLayer(key === "effects" ? EFFECTS : ANIMATIONS, type, values)]; change(style); })).css;
+    assert.match(await cssOf("effects", "glow", { opacity: 40, color: "#ff0000" }), /drop-shadow\(0px 0px 3px color-mix\(in srgb, #ff0000 40%, transparent\)\)/);
+    assert.match(await cssOf("effects", "glow", {}), /drop-shadow\(0px 0px 3px var\(--character-color\)\)/);
+    assert.match(await cssOf("effects", "neon", { brightness: 50 }), /brightness\(1.5\)/);
+    assert.match(await cssOf("effects", "underline", { distance: 0.5, opacity: 50 }), /color-mix\(in srgb, var\(--character-color\) 50%, transparent\); text-underline-offset: 0.5em/);
+    assert.match(await cssOf("effects", "bold", { weight: 300 }), /font-weight: 300/);
+    assert.match(await cssOf("effects", "spacing", { words: 4 }), /word-spacing: 4px/);
+    assert.match(await cssOf("animations", "flow", { direction: "left" }), /xdc-flow 4s steps\(60\) infinite reverse/);
+    assert.match(await cssOf("animations", "shimmer", { color: "#00ff00", strength: 100, width: 40, angle: 60 }), /linear-gradient\(60deg, transparent 30%, #00ff00 50%, transparent 70%\)/);
+    assert.match(await cssOf("animations", "shimmer", { color: "dialogue" }), /color-mix\(in srgb, var\(--character-color\) 75%, transparent\) 50%/);
+    assert.match(await cssOf("animations", "hue", { range: 90 }), /hue-rotate\(calc\(var\(--xdc-hue\) \* 0.25\)\)/);
+    assert.match(await cssOf("animations", "hue", { range: 90 }), /xdc-hue 4s var\(--xdc-eased-60, ease-in-out\) infinite alternate/);
+    assert.match(await cssOf("animations", "pulse", { color: "#ff0000", size: 1, brightness: 0 }), /--xdc-pulse\) \* 1em\) color-mix\(in srgb, #ff0000 calc/);
+});
+
+test("options stay within what's safe", () => {
+    // Flickering can't be made faster by any option.
+    assert.equal(createLayer(ANIMATIONS, "flicker", { speed: 0.1 }).speed, 2);
+    for (const definitions of [EFFECTS, ANIMATIONS, BUBBLE_EFFECTS, BUBBLE_ANIMATIONS]) {
+        for (const { params } of Object.values(definitions)) {
+            for (const [key, param] of Object.entries(params)) {
+                if (param.kind === "number") {
+                    assert.ok(param.default >= param.min && param.default <= param.max, key);
+                    const steps = (param.default - param.min) / param.step;
+                    assert.ok(Math.abs(steps - Math.round(steps)) < 1e-6, `${key}: the default isn't reachable with the slider`);
+                }
+            }
+        }
+    }
+});

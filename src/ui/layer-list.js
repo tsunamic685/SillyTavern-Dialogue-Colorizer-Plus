@@ -92,19 +92,22 @@ export function createLayerList({ noun, definitions, get, change, getWarning, di
         const remove = createButton("fa-trash-can", "", `Remove ${definition.label}`, () => change(layers => layers.splice(index, 1)));
 
         const warning = h("small", { class: "dc-hint dc-hint-warn" });
-        const params = Object.entries(definition.params).map(([key, param]) =>
-            createParam(param, () => get()[index]?.[key] ?? param.default, value => setValue(key, value), add, dialogueLabel));
-        params.forEach((element, i) => {
-            const key = Object.keys(definition.params)[i];
+        const params = Object.entries(definition.params).map(([key, param]) => {
+            const element = createParam(param, () => get()[index]?.[key] ?? param.default, value => setValue(key, value), add, dialogueLabel, definition.label);
             add({ element, sync: () => element.classList.toggle("displayNone", isParamHidden(key)) });
+            return { element, advanced: !!param.advanced };
         });
+        const advanced = params.filter(param => param.advanced).map(param => param.element);
         const layerElement = h("div", { class: "dc-layer" },
             h("div", { class: "dc-layer-header" },
                 add(createCheckbox({ label: definition.label, title: definition.description, get: () => get()[index]?.enabled ?? true, set: value => setValue("enabled", value) })),
                 definition.heavy ? h("span", { class: "dc-badge dc-badge-muted", title: "Uses more GPU than other effects." }, "GPU") : null,
                 h("div", { class: "dc-button-row dc-layer-buttons" }, up, down, remove)),
             warning,
-            ...params);
+            ...params.filter(param => !param.advanced).map(param => param.element),
+            advanced.length > 0
+                ? h("details", { class: "dc-layer-more" }, h("summary", {}, "More options"), h("div", { class: "dc-group-body" }, ...advanced))
+                : null);
         add({
             element: layerElement,
             sync: () => {
@@ -127,9 +130,10 @@ export function createLayerList({ noun, definitions, get, change, getWarning, di
  * @param {(value: any) => void} set
  * @param {(control: Control) => HTMLElement} add
  * @param {string} dialogueLabel
+ * @param {string} layerLabel
  * @returns {HTMLElement}
  */
-function createParam(param, get, set, add, dialogueLabel) {
+function createParam(param, get, set, add, dialogueLabel, layerLabel) {
     switch (param.kind) {
         case "number":
             return add(createRange({ ...param, get, set, format: value => `${value}${param.unit}` }));
@@ -141,7 +145,7 @@ function createParam(param, get, set, add, dialogueLabel) {
             const id = uniqueId();
             const select = h("select", { id, class: "text_pole" },
                 h("option", { value: DIALOGUE_COLOR_STOP }, dialogueLabel), h("option", { value: "custom" }, "Custom"));
-            const input = createColorInput({ label: param.label, onChange: set });
+            const input = createColorInput({ label: `${layerLabel} color`, onChange: set });
             select.addEventListener("change", () => set(
                 select.value === DIALOGUE_COLOR_STOP ? DIALOGUE_COLOR_STOP : (param.default === DIALOGUE_COLOR_STOP ? FALLBACK_COLOR : param.default)));
             return add({

@@ -122,7 +122,7 @@ export function createGradientEditor({ id, onChange, dialogueColorHex = "#e18a24
         typeSelect.appendChild(option);
     }
 
-    const colorInput = createColorInput({ label: "Stop color", onChange: (hex) => updateSelected({ color: hex }) });
+    const colorInput = createColorInput({ label: "Selected gradient color", onChange: (hex) => updateSelected({ color: hex }) });
     colorInput.element.classList.add("dc-ge-color");
 
     const positionInput = createNumberInput("Position", "Where this color sits along the gradient.");

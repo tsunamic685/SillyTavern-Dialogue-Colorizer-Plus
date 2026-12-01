@@ -47,7 +47,7 @@ test("the global look is copied, and overrides win", () => {
     assert.deepEqual(a.color, { source: "custom", custom: "#00ff00" });
     assert.deepEqual([a.gradient.text, a.gradient.bubbles, a.gradient.source, a.gradient.type], [true, false, "custom", "radial"]);
     assert.equal(a.gradient.stops[0].color, "#ff0000");
-    assert.deepEqual(a.animations, [{ type: "flow", enabled: true, speed: 7, bubbles: true }]);
+    assert.deepEqual(a.animations.map(({ type, speed, bubbles }) => [type, speed, bubbles]), [["flow", 7, true]]);
     assert.deepEqual([b.gradient.text, b.gradient.bubbles, b.gradient.source, b.gradient.count], [false, false, "avatar", 4]);
     assert.equal(b.animations[0].type, "pulse");
     assert.deepEqual([c.gradient.text, c.gradient.bubbles, c.animations.length], [true, true, 0]);

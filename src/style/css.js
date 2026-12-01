@@ -90,12 +90,13 @@ function animationCss(layer, fps, variables, factor = 1) {
         case "pan":
             return `xdc-pan ${duration} ${eased()} infinite alternate`;
         case "flow":
-            return `xdc-flow ${duration} ${linear} infinite`;
+            return `xdc-flow ${duration} ${linear} infinite${layer.direction === "left" ? " reverse" : ""}`;
         case "shimmer":
             // Timing functions apply between keyframes, and the shimmer only moves during the first 60%.
             return `xdc-shimmer ${duration} ${steps > 0 ? `steps(${Math.round(steps * 0.6)})` : "linear"} infinite`;
         case "hue":
-            return `xdc-hue ${duration} ${linear} infinite`;
+            // Going back and forth, as only a full circle ends where it starts.
+            return layer.range < 360 ? `xdc-hue ${duration} ${eased()} infinite alternate` : `xdc-hue ${duration} ${linear} infinite`;
         case "pulse":
             return `xdc-pulse ${duration} ${eased()} infinite alternate`;
         default:
@@ -103,10 +104,11 @@ function animationCss(layer, fps, variables, factor = 1) {
     }
 }
 
-/** A light band, as a background: image, size and position. */
-const SHIMMER = ["linear-gradient(110deg, transparent 40%, rgba(255, 255, 255, 0.75) 50%, transparent 60%)", "250% 100%", "var(--xdc-shimmer) 0"];
-/** Bubbles are much larger than text, so it's fainter. */
-const BUBBLE_SHIMMER = [SHIMMER[0].replace("0.75", "0.15"), SHIMMER[1], SHIMMER[2]];
+/**
+ * @param {string} color
+ * @param {number} opacity In %.
+ */
+const withOpacity = (color, opacity) => opacity >= 100 ? color : `color-mix(in srgb, ${color} ${opacity}%, transparent)`;
 
 /** @param {string} color */
 const colorCss = (color) => color === DIALOGUE_COLOR_STOP ? "var(--character-color)" : color;
@@ -115,11 +117,41 @@ const colorCss = (color) => color === DIALOGUE_COLOR_STOP ? "var(--character-col
 const bubbleColorCss = (color) => color === DIALOGUE_COLOR_STOP ? "var(--character-bubble-color)" : color;
 
 /**
+ * @param {Layer} layer
+ * @param {string} color
+ * @returns {string[]} A light band, as a background: image, size, position and repeat.
+ */
+function shimmerBackground(layer, color) {
+    const { angle, width, strength } = layer;
+    const image = `linear-gradient(${angle}deg, transparent ${50 - width / 2}%, ${withOpacity(color, strength)} 50%, transparent ${50 + width / 2}%)`;
+    // Not repeated, or wide and slanted bands would still be partly visible while it rests.
+    return [image, "250% 100%", "var(--xdc-shimmer) 0", "no-repeat"];
+}
+
+/**
+ * @param {string} image
+ * @param {boolean} moves
+ * @returns {string[]} The same, for a gradient.
+ */
+const gradientBackground = (image, moves) => moves
+    ? [image, "200% 100%", GRADIENT_POSITION, "repeat"]
+    : [image, "100% 100%", "0 0", "repeat"];
+
+/** @param {string[][]} backgrounds */
+function backgroundCss(backgrounds, important = "") {
+    const join = (/** @type {number} */ index) => backgrounds.map(background => background[index]).join(", ");
+    return `background-image: ${join(0)}${important};
+        background-size: ${join(1)};
+        background-position: ${join(2)};
+        background-repeat: ${join(3)};`;
+}
+
+/**
  * @param {Layer} layer A bubble effect.
  * @returns {string} A `box-shadow` value.
  */
 function bubbleShadow(layer) {
-    const color = bubbleColorCss(layer.color);
+    const color = withOpacity(bubbleColorCss(layer.color), layer.opacity);
     switch (layer.type) {
         case "glow":
             return `0 0 ${layer.size}px ${color}`;
@@ -138,13 +170,13 @@ function bubbleShadow(layer) {
  * @returns {string[]}
  */
 function effectFilters(layer) {
-    const color = layer.color && colorCss(layer.color);
+    const color = layer.color && withOpacity(colorCss(layer.color), layer.opacity);
     const shadow = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ blur) => `drop-shadow(${x}px ${y}px ${blur}px ${color})`;
     switch (layer.type) {
         case "glow":
             return [shadow(0, 0, layer.size)];
         case "neon":
-            return [`brightness(1.2)`, shadow(0, 0, layer.size / 4), shadow(0, 0, layer.size)];
+            return [`brightness(${1 + layer.brightness / 100})`, shadow(0, 0, layer.size / 4), shadow(0, 0, layer.size)];
         case "outline":
             return [shadow(layer.size, 0, 0), shadow(-layer.size, 0, 0), shadow(0, layer.size, 0), shadow(0, -layer.size, 0)];
         case "shadow":
@@ -161,11 +193,11 @@ function effectFilters(layer) {
 function effectDeclarations(layer) {
     switch (layer.type) {
         case "bold":
-            return "font-weight: bold;";
+            return `font-weight: ${layer.weight};`;
         case "spacing":
-            return `letter-spacing: ${layer.size}px;`;
+            return `letter-spacing: ${layer.size}px; word-spacing: ${layer.words}px;`;
         case "underline":
-            return `text-decoration: underline ${layer.line} ${layer.size}px ${colorCss(layer.color)}; text-underline-offset: 0.2em; text-decoration-skip-ink: none;`;
+            return `text-decoration: underline ${layer.line} ${layer.size}px ${withOpacity(colorCss(layer.color), layer.opacity)}; text-underline-offset: ${layer.distance}em; text-decoration-skip-ink: none;`;
         default:
             return "";
     }
@@ -191,7 +223,7 @@ export function buildCharacterCss({ escapedUid, style, colors, fps }) {
     const separateBubble = style.bubble.separate || !colors.dialogue;
     const effects = enabledLayers(style.effects);
     const animations = enabledLayers(style.animations);
-    const has = (/** @type {string} */ name) => animations.some(layer => layer.type === name);
+    const find = (/** @type {string} */ name) => animations.find(layer => layer.type === name);
 
     const gradientCss = (/** @type {import("./stops.js").ResolvedStop[]} */ stops, /** @type {Layer[]} */ moving, /** @type {{ type: string, angle: number, banded: boolean }} */ { type, angle, banded } = gradient) => {
         // Bands can simply repeat. Anything else, or going back and forth, needs a mirrored copy to be seamless.
@@ -233,20 +265,17 @@ export function buildCharacterCss({ escapedUid, style, colors, fps }) {
         `;
 
         // Text is painted with a clipped background when it has a gradient or a shimmer.
-        if (gradient.text || has("shimmer")) {
-            const layers = [
-                ...(has("shimmer") ? [SHIMMER] : []),
+        const shimmer = find("shimmer");
+        if (gradient.text || shimmer) {
+            const backgrounds = [
+                ...(shimmer ? [shimmerBackground(shimmer, colorCss(shimmer.color))] : []),
                 gradient.text
-                    ? [gradientCss(colors.stops, textMoves), textMoves.length > 0 ? "200% 100%" : "100% 100%", textMoves.length > 0 ? GRADIENT_POSITION : "0 0"]
-                    : ["linear-gradient(var(--character-color), var(--character-color))", "100% 100%", "0 0"],
+                    ? gradientBackground(gradientCss(colors.stops, textMoves), textMoves.length > 0)
+                    : gradientBackground("linear-gradient(var(--character-color), var(--character-color))", false),
             ];
-            const join = (/** @type {number} */ index) => layers.map(layer => layer[index]).join(", ");
             css += `
                 ${textSelector} {
-                    background-image: ${join(0)};
-                    background-size: ${join(1)};
-                    background-position: ${join(2)};
-                    background-repeat: repeat;
+                    ${backgroundCss(backgrounds)}
                     -webkit-background-clip: text;
                     background-clip: text;
                     -webkit-text-fill-color: transparent;
@@ -271,12 +300,17 @@ export function buildCharacterCss({ escapedUid, style, colors, fps }) {
         const running = animations.filter(layer => !gradientMoves.includes(layer) || gradient.text);
         if (running.length > 0) {
             // Each animation has its own variable, so they can be combined instead of replacing each other.
+            const pulse = find("pulse");
+            const hue = find("hue");
+            const flicker = find("flicker");
             const animatedFilters = [
                 ...filters,
-                ...(has("pulse") ? ["drop-shadow(0 0 calc(var(--xdc-pulse) * 0.35em) color-mix(in srgb, var(--character-color) calc(var(--xdc-pulse) * 100%), transparent))", "brightness(calc(1 + var(--xdc-pulse) * 0.25))"] : []),
-                ...(has("hue") ? ["hue-rotate(var(--xdc-hue))"] : []),
+                ...(pulse ? [
+                    `drop-shadow(0 0 calc(var(--xdc-pulse) * ${pulse.size}em) color-mix(in srgb, ${colorCss(pulse.color)} calc(var(--xdc-pulse) * 100%), transparent))`,
+                    `brightness(calc(1 + var(--xdc-pulse) * ${pulse.brightness / 100}))`,
+                ] : []),
+                ...(hue ? [hue.range < 360 ? `hue-rotate(calc(var(--xdc-hue) * ${Number((hue.range / 360).toFixed(4))}))` : "hue-rotate(var(--xdc-hue))"] : []),
             ];
-            const flicker = animations.find(layer => layer.type === "flicker");
             css += `
                 @media (prefers-reduced-motion: no-preference) {
                     ${textSelector} {
@@ -339,25 +373,24 @@ function buildSeparateBubbleCss(selector, bubble, colors, fps, variables, gradie
     const animations = enabledLayers(bubble.animations).filter(layer => gradient.enabled || !BUBBLE_ANIMATIONS[layer.type].needsGradient);
     const moving = animations.filter(layer => BUBBLE_ANIMATIONS[layer.type].needsGradient);
     const pulse = animations.find(layer => layer.type === "pulse");
-    const hasShimmer = animations.some(layer => layer.type === "shimmer");
+    const shimmer = animations.find(layer => layer.type === "shimmer");
     const shadows = enabledLayers(bubble.effects).map(bubbleShadow);
 
     const backgrounds = [
-        ...(hasShimmer ? [BUBBLE_SHIMMER] : []),
-        ...(gradient.enabled ? [[gradientCss(colors.bubbleStops, moving, gradient), moving.length > 0 ? "200% 100%" : "100% 100%", moving.length > 0 ? GRADIENT_POSITION : "0 0"]] : []),
+        ...(shimmer ? [shimmerBackground(shimmer, bubbleColorCss(shimmer.color))] : []),
+        ...(gradient.enabled ? [gradientBackground(gradientCss(colors.bubbleStops, moving, gradient), moving.length > 0)] : []),
     ];
-    const join = (/** @type {number} */ index) => backgrounds.map(background => background[index]).join(", ");
     let css = `
         ${selector} {
             background-color: var(--character-bubble-color) !important;
             border-color: var(--character-bubble-color) !important;
-            ${backgrounds.length > 0 ? `background-image: ${join(0)} !important; background-size: ${join(1)}; background-position: ${join(2)};` : ""}
+            ${backgrounds.length > 0 ? backgroundCss(backgrounds, " !important") : ""}
             ${shadows.length > 0 ? `box-shadow: ${shadows.join(", ")} !important;` : ""}
         }
     `;
     if (animations.length > 0) {
         // Hidden behind the bubble while the pulse is 0.
-        const pulseShadow = pulse && `0 0 calc(var(--xdc-pulse) * 1.2em) calc(var(--xdc-pulse) * 0.15em) ${bubbleColorCss(pulse.color)}`;
+        const pulseShadow = pulse && `0 0 calc(var(--xdc-pulse) * ${pulse.size}em) calc(var(--xdc-pulse) * 0.15em) ${bubbleColorCss(pulse.color)}`;
         css += `
             @media (prefers-reduced-motion: no-preference) {
                 ${selector} {

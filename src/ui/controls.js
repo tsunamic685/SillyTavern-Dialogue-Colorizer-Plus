@@ -129,6 +129,13 @@ export function createCheckbox({ label, title = "", get, set, chip = false }) {
 }
 
 /**
+ * What a color field does, by its element. So that colors can be put into one from elsewhere.
+ *
+ * @type {WeakMap<Element, { label: string, pick: (hex: string) => void }>}
+ */
+export const colorFields = new WeakMap();
+
+/**
  * A color picker with a text box for the hex value.
  *
  * @param {object} options
@@ -168,5 +175,13 @@ export function createColorInput({ label, id = uniqueId(), onChange }) {
             onChange(current);
         }
     });
-    return { element: h("div", { class: "dc-color-input-combo" }, h("div", { class: "dc-color-picker-wrapper" }, picker), text), set };
+    const element = h("div", { class: "dc-color-input-combo" }, h("div", { class: "dc-color-picker-wrapper" }, picker), text);
+    colorFields.set(element, {
+        label,
+        pick: (hex) => {
+            set(hex);
+            onChange(current);
+        },
+    });
+    return { element, set };
 }

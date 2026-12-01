@@ -9,11 +9,12 @@ import { Popup, POPUP_RESULT, POPUP_TYPE } from "../st/host.js";
 import { getCharacterInfo } from "../st/character-info.js";
 import { getAvatarPalette } from "../st/palettes.js";
 import { STCharacter } from "../st/STCharacter.js";
-import { createButton, createCheckbox, createColorInput, createRange, createRow, createSelect, h, uniqueId } from "./controls.js";
+import { colorFields, createButton, createCheckbox, createColorInput, createRange, createRow, createSelect, h, uniqueId } from "./controls.js";
 import { COMMON_FONTS, guessFallback } from "../fonts/fallbacks.js";
 import { createFontPicker } from "./font-picker.js";
 import { createGradientEditor } from "./gradient-editor.js";
 import { createLayerList } from "./layer-list.js";
+import { createReference } from "./reference.js";
 
 /**
  * @typedef {import("../style/schema.js").CharacterStyle} CharacterStyle
@@ -107,6 +108,9 @@ class StyleEditor {
     #previewMessage;
     #undoButton;
     #resetButton;
+    #reference;
+    /** The color field that was used last. @type {Element?} */
+    #colorField = null;
     #aiResult = h("div", { class: "dc-ai-result" });
     #aiBusy = false;
 
@@ -126,6 +130,10 @@ class StyleEditor {
             bubbles: this.#createPartControls(style => style.bubble, "Bubble color"),
         };
         this.#previewMessage = this.#createPreview();
+        this.#reference = createReference({
+            stChar, getTarget: () => this.#getColorField()?.label ?? (this.#part === "bubbles" ? "Bubble color" : "Dialogue color"),
+            onPick: hex => this.#pickColor(hex),
+        });
         this.#undoButton = createButton("fa-rotate-left", "Undo changes", "Go back to how it was when you opened the editor.", () => this.#replace(this.#initial));
         this.#resetButton = createButton("fa-eraser", "Reset", "Reset everything to the default: the avatar's color on dialogue, and nothing else. Asks first.", () => this.#reset());
     }
@@ -173,6 +181,7 @@ class StyleEditor {
         }
         finally {
             this.#closed = true;
+            this.#reference.destroy();
             stopListening();
             styleSheets.editedCharacter = null;
         }
@@ -219,6 +228,7 @@ class StyleEditor {
             control.sync();
         }
         this.#updateVisibility();
+        this.#reference.refresh();
         this.#parts.text.colorInput.set(this.#style.color.custom);
         this.#parts.bubbles.colorInput.set(this.#style.bubble.color.custom);
 
@@ -334,6 +344,7 @@ class StyleEditor {
                 panel.hidden = id !== selected;
             }
             this.#updateVisibility();
+            this.#reference.refresh();
         };
         for (const [id, icon, text, panel] of tabs) {
             const buttonId = uniqueId();
@@ -362,14 +373,22 @@ class StyleEditor {
         avatar.className = "dc-editor-avatar";
         avatar.alt = "";
         const name = getCharacterInfo(this.#stChar).name || this.#stChar.avatarName;
-        return h("div", { class: "dc-editor" },
+        const editor = h("div", { class: "dc-editor" },
             h("div", { class: "dc-editor-header" },
                 avatar, h("h3", { class: "dc-editor-title" }, name), this.#badge,
-                h("div", { class: "dc-button-row dc-editor-actions" }, this.#createCopySelect(), this.#undoButton, this.#resetButton)),
-            h("div", { class: "dc-preview" }, this.#previewMessage),
+                h("div", { class: "dc-button-row dc-editor-actions" }, this.#createCopySelect(), this.#reference.button, this.#undoButton, this.#resetButton)),
+            h("div", { class: "dc-preview" }, this.#previewMessage, this.#reference.panel),
             tabList,
             this.#when(this.#createPartSwitch(), () => this.#hasParts() && lastTab !== "ai" && lastTab !== "font"),
             ...tabs.map(([, , , panel]) => panel));
+        editor.addEventListener("focusin", (event) => {
+            const field = event.target instanceof Element && event.target.closest(".dc-color-input-combo");
+            if (field) {
+                this.#colorField = field;
+                this.#reference.refresh();
+            }
+        });
+        return editor;
     }
 
     #createPartSwitch() {
@@ -500,6 +519,25 @@ class StyleEditor {
                 style.bubble = createSeparateBubble(style);
             }
             style.bubble.separate = separate;
+        });
+    }
+
+    /** The color field that was used last, if it's still shown. */
+    #getColorField() {
+        const field = this.#colorField;
+        return field instanceof HTMLElement && field.offsetParent !== null ? colorFields.get(field) ?? null : null;
+    }
+
+    /** @param {string} hex */
+    #pickColor(hex) {
+        const field = this.#getColorField();
+        if (field) {
+            field.pick(hex);
+            return;
+        }
+        this.#change(style => {
+            const part = this.#part === "bubbles" ? style.bubble : style;
+            part.color = { source: ColorSource.CUSTOM, custom: hex };
         });
     }
 
