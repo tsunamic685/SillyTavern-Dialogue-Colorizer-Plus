@@ -31,7 +31,13 @@ In order of complexity.
     - [x] Copes better with small models, which often ignore the format: repair replies, keep text readable, and retry
     - [x] The user says how smart a model is, every text can be edited and previewed, web search is off unless turned on, structured output
 5. [ ] **Revisions** of styles (and CSS later), saved by hand and automatically, then **vision**
+    - [x] Revisions of styles
+    - [ ] Vision
 6. [ ] **Themes:** let an AI make whole SillyTavern themes
+    - [ ] Saved only when the user does so: as a character or group theme, or as a global theme, which is a normal SillyTavern theme
+    - [ ] Opening a chat applies its theme, or goes back to the global one. SillyTavern's own settings aren't changed.
+    - [ ] Group themes have their own button, and are made from a description by the user and optionally the first message
+    - [ ] Themes are independent: nothing is inherited from the global theme. Their CSS comes with the console. Personas have no themes.
 7. [ ] **Console**, CSS written by an AI, and its toggles. Users understand the risks without being restricted.
 8. [ ] **Separate project:** potentially leave the fork under a new name, as it does more than colorize dialogue
     - [ ] Decide on it, and on a name (e.g. "Dialogue Styles"; check that it isn't taken)

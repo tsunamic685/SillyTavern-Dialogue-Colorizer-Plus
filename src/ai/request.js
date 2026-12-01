@@ -193,6 +193,15 @@ export async function prepareRequest(stChar, { style, settings, request, fontLoa
 }
 
 /**
+ * @param {PreparedRequest} prepared
+ * @returns {string} The name of the model, as the user knows it.
+ */
+export function describeModel({ settings, model }) {
+    const name = listModels().find(({ id }) => id === settings.model)?.name ?? "";
+    return `${name}${!settings.model && model.model ? ` (${model.model})` : ""}`;
+}
+
+/**
  * The names in a card are of the character it belongs to, not of whoever is in the current chat.
  *
  * @param {string} text

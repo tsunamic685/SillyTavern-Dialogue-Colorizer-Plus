@@ -1,4 +1,5 @@
 import { createDefaultAi, sanitizeAi } from "./ai.js";
+import { DEFAULT_KEPT_REVISIONS, MAX_KEPT_REVISIONS } from "./revisions.js";
 import { FPS_PRESETS, MAX_CUSTOM_FPS, MIN_CUSTOM_FPS } from "../style/constants.js";
 import { toNumber } from "../style/schema.js";
 
@@ -33,6 +34,10 @@ export function createDefaultCore() {
              */
             google: false,
         },
+        revisions: {
+            /** How many automatic revisions each character keeps; 0 saves none. */
+            keep: DEFAULT_KEPT_REVISIONS,
+        },
         ai: createDefaultAi(),
     };
 }
@@ -48,7 +53,7 @@ export function normalizeCustomFps(fps) {
  */
 export function sanitizeCore(raw) {
     const defaults = createDefaultCore();
-    const { animation, readability, fonts, ai } = raw ?? {};
+    const { animation, readability, fonts, revisions, ai } = raw ?? {};
     const customFps = animation?.customFps === true;
     const fps = Number(animation?.fps ?? defaults.animation.fps);
     return {
@@ -63,6 +68,9 @@ export function sanitizeCore(raw) {
         },
         fonts: {
             google: typeof fonts?.google === "boolean" ? fonts.google : defaults.fonts.google,
+        },
+        revisions: {
+            keep: Math.round(toNumber(revisions?.keep, 0, MAX_KEPT_REVISIONS, defaults.revisions.keep)),
         },
         ai: sanitizeAi(ai),
     };

@@ -14,7 +14,7 @@ import { stylesEqual } from "../style/schema.js";
  * @property {import("../ai/request.js").SentRequest[]} sent
  */
 
-/** The versions an AI made while the editor is open, and which of them is shown. */
+/** The versions an AI made while the editor is open, and which of them or which revision is shown. */
 export class AiSession {
     /** @type {StyleVersion[]} */
     versions = [];
@@ -25,14 +25,22 @@ export class AiSession {
         this.applied = structuredClone(applied);
     }
 
+    /** A revision that's shown instead, with what was shown before. @type {{ id: string, label: string, style: CharacterStyle, base: CharacterStyle }?} */
+    revision = null;
+
     /** @returns {StyleVersion?} */
     get current() {
         return this.versions[this.index] ?? null;
     }
 
-    /** Whether a version is shown that isn't saved. */
+    /** What's shown, if it isn't just the saved style. @returns {{ style: CharacterStyle }?} */
+    get shown() {
+        return this.revision ?? this.current;
+    }
+
+    /** Whether something is shown that isn't saved. */
     get isPending() {
-        return this.current !== null && !stylesEqual(this.current.style, this.applied);
+        return this.shown !== null && !stylesEqual(this.shown.style, this.applied);
     }
 
     /**
@@ -42,6 +50,11 @@ export class AiSession {
      * @param {CharacterStyle} before The style it was made from.
      */
     add(version, before) {
+        if (this.revision && stylesEqual(before, this.revision.style)) {
+            // Earlier versions have nothing to do with what the AI started from.
+            this.discard();
+        }
+        this.revision = null;
         if (this.versions.length === 0) {
             this.versions.push({ style: structuredClone(before), request: "", reason: "", ignored: [], adjusted: [], unreadable: [], sent: [] });
             this.index = 0;
@@ -62,8 +75,8 @@ export class AiSession {
      * @param {CharacterStyle} style
      */
     tweak(style) {
-        if (this.current) {
-            this.current.style = structuredClone(style);
+        if (this.shown) {
+            this.shown.style = structuredClone(style);
         }
     }
 
@@ -73,6 +86,7 @@ export class AiSession {
     }
 
     discard() {
+        this.revision = null;
         this.versions = [];
         this.index = 0;
     }

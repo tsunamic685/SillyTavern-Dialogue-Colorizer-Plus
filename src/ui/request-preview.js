@@ -1,5 +1,5 @@
 import { MODEL_LEVELS } from "../ai/levels.js";
-import { alwaysSearches, listModels } from "../ai/request.js";
+import { alwaysSearches, describeModel } from "../ai/request.js";
 import { getContext, Popup, POPUP_RESULT, POPUP_TYPE } from "../st/host.js";
 import { createButton, h, uniqueId } from "./controls.js";
 
@@ -24,11 +24,11 @@ async function countTokens(text) {
  * @param {PreparedRequest} prepared
  * @returns {string[]}
  */
-function describe({ settings, model, level, schema }) {
-    const name = listModels().find(({ id }) => id === settings.model)?.name ?? "";
+function describe(prepared) {
+    const { settings, model, level, schema } = prepared;
     const usesSearch = model.kind === "chat" && settings.webSearch;
     return [
-        `${name}${!settings.model && model.model ? ` (${model.model})` : ""}, ${MODEL_LEVELS[level].label}`,
+        `${describeModel(prepared)}, ${MODEL_LEVELS[level].label}`,
         alwaysSearches(model) ? "searches the web whatever is asked for" : `web search ${usesSearch ? "on" : "off"}`,
         schema ? "structured output, if it's supported" : "no structured output",
         `up to ${settings.maxTokens} tokens for the reply`,

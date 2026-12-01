@@ -1,5 +1,6 @@
 import { AI_PARTS, AI_STRENGTHS } from "./ai/parts.js";
-import { listModels, prepareRequest, sendRequest } from "./ai/request.js";
+import { describeModel, listModels, prepareRequest, sendRequest } from "./ai/request.js";
+import { RevisionStore } from "./settings/revisions.js";
 import { SettingsStore } from "./settings/store.js";
 import { registerSlashCommands } from "./slash-commands.js";
 import {
@@ -11,6 +12,7 @@ import { forgetAvatarPalette } from "./st/palettes.js";
 import { CharacterType, STCharacter } from "./st/STCharacter.js";
 import { keepAnimationsAligned, StyleSheets } from "./st/stylesheets.js";
 import { onThemeChanged } from "./st/theme.js";
+import { userFiles } from "./st/user-files.js";
 import { ColorSource, GradientSource } from "./style/constants.js";
 import { ANIMATIONS, createLayer } from "./style/layers.js";
 import { createDefaultStyle } from "./style/schema.js";
@@ -20,6 +22,7 @@ import { createSettingsPanel } from "./ui/settings-panel.js";
 import { openStyleEditor, refreshOpenEditor } from "./ui/style-editor.js";
 
 const store = new SettingsStore(extension_settings, saveSettingsDebounced);
+const revisions = new RevisionStore(userFiles, () => store.core.revisions.keep);
 const fontLoader = new FontLoader(() => store.core.fonts.google);
 const styleSheets = new StyleSheets(store, fontLoader);
 
@@ -42,7 +45,7 @@ function prepareAiRequest(stChar, { style, request }, settings = {}) {
 
 /** @param {STCharacter} stChar */
 function openEditor(stChar) {
-    openStyleEditor(stChar, { store, styleSheets, fontLoader, prepareAiRequest, notify }).catch(error => {
+    openStyleEditor(stChar, { store, revisions, styleSheets, fontLoader, prepareAiRequest, notify }).catch(error => {
         console.error("[XDC] The editor failed.", error);
         notify(`The editor couldn't be opened: ${error?.message ?? error}`, "error");
     });
@@ -186,8 +189,12 @@ const slashCommandApi = {
             }
             settings.model = found.id;
         }
-        const { style, reason, ignored, adjusted, unreadable } = await sendRequest(await prepareAiRequest(stChar, { style: store.getStyle(stChar), request }, settings));
+        const prepared = await prepareAiRequest(stChar, { style: store.getStyle(stChar), request }, settings);
+        const { style, reason, ignored, adjusted, unreadable } = await sendRequest(prepared);
         if (apply) {
+            // Throws if it can't be saved, so nothing is lost.
+            await revisions.addAutomatic(stChar, store.getStyle(stChar), { cause: "ai" });
+            await revisions.addAutomatic(stChar, style, { cause: "result", request, model: describeModel(prepared) });
             store.setStyle(stChar, style);
         }
         return { reason, ignored, adjusted, unreadable, style };
@@ -246,18 +253,26 @@ function registerEvents() {
     on(event_types.PERSONA_UPDATED, (avatarId) => onAvatarMaybeChanged(PERSONA, avatarId));
 
     // Styles belong to avatar files, so they have to follow them.
+    /** @param {Parameters<SettingsStore["moveStyle"]>} args */
+    const move = (...args) => {
+        store.moveStyle(...args);
+        revisions.move(...args).catch(error => {
+            console.error("[XDC] The revisions couldn't be moved.", error);
+            notify(`The revisions of ${args[1]} couldn't be ${args[2] === null ? "deleted" : "moved"}: ${error?.message ?? error}`, "error");
+        });
+    };
     on(event_types.CHARACTER_RENAMED, (oldAvatar, newAvatar) => {
-        store.moveStyle(CHARACTER, oldAvatar, newAvatar);
+        move(CHARACTER, oldAvatar, newAvatar);
         styleSheets.schedule(CHARACTER, 250);
     });
-    on(event_types.CHARACTER_DUPLICATED, ({ oldAvatar, newAvatar }) => store.moveStyle(CHARACTER, oldAvatar, newAvatar, true));
-    on(event_types.CHARACTER_DELETED, ({ character }) => store.moveStyle(CHARACTER, character?.avatar, null));
+    on(event_types.CHARACTER_DUPLICATED, ({ oldAvatar, newAvatar }) => move(CHARACTER, oldAvatar, newAvatar, true));
+    on(event_types.CHARACTER_DELETED, ({ character }) => move(CHARACTER, character?.avatar, null));
     on(event_types.PERSONA_CREATED, ({ avatarId, duplicatedFromAvatarId }) => {
         if (duplicatedFromAvatarId) {
-            store.moveStyle(PERSONA, duplicatedFromAvatarId, avatarId, true);
+            move(PERSONA, duplicatedFromAvatarId, avatarId, true);
         }
     });
-    on(event_types.PERSONA_DELETED, ({ avatarId }) => store.moveStyle(PERSONA, avatarId, null));
+    on(event_types.PERSONA_DELETED, ({ avatarId }) => move(PERSONA, avatarId, null));
 
     expEventSource.on(exp_event_type.MESSAGE_ADDED, tagMessage);
     expEventSource.on(exp_event_type.CHAR_CARD_CHANGED, () => styleSheets.schedule(CHARACTER, 250));

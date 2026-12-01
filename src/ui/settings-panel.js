@@ -1,4 +1,5 @@
 import { normalizeCustomFps } from "../settings/core.js";
+import { MAX_KEPT_REVISIONS } from "../settings/revisions.js";
 import { FPS_PRESETS, MAX_CUSTOM_FPS, MIN_CUSTOM_FPS } from "../style/constants.js";
 import { createAiOptions } from "./ai-options.js";
 import { openPromptEditor } from "./prompt-editor.js";
@@ -94,6 +95,13 @@ export function createSettingsPanel(store) {
             h("h4", {}, "Fonts"),
             googleFonts.element,
             h("small", { class: "dc-hint" }, "Off by default: when it's on, Google can see your IP address. Only fonts that are used, or previewed while choosing one, are loaded.")),
+        h("div", { class: "dc-group" },
+            h("h4", {}, "Revisions"),
+            createRange({
+                label: "Automatic ones", title: "How many each character keeps. Saved before something replaces a whole style. Ones you saved or kept yourself aren't counted, and are never removed.",
+                min: 0, max: MAX_KEPT_REVISIONS, step: 5, format: v => v === 0 ? "off" : String(v),
+                get: () => core.revisions.keep, set: (v) => { core.revisions.keep = v; changed(); },
+            }).element),
         h("details", { class: "dc-group" },
             h("summary", {}, h("h4", {}, "AI"), aiStatus),
             h("div", { class: "dc-group-body" },

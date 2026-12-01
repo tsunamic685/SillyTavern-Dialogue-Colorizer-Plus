@@ -14,7 +14,7 @@ import { CONCERNS } from "../ai/concerns.js";
 import { MODEL_LEVELS, READABLE_MODES } from "../ai/levels.js";
 import { makeReadable } from "../ai/parse.js";
 import { AI_PARTS, AI_STRENGTHS } from "../ai/parts.js";
-import { alwaysSearches, getModelInfo, listModels, sendRequest } from "../ai/request.js";
+import { alwaysSearches, describeModel, getModelInfo, listModels, sendRequest } from "../ai/request.js";
 import { getModelSettings } from "../settings/ai.js";
 import { getTextBackground } from "../st/theme.js";
 import { createAiOptions } from "./ai-options.js";
@@ -25,6 +25,7 @@ import { createFontPicker } from "./font-picker.js";
 import { createGradientEditor } from "./gradient-editor.js";
 import { createLayerList } from "./layer-list.js";
 import { createReference } from "./reference.js";
+import { createRevisionList } from "./revision-list.js";
 
 /**
  * @typedef {import("../style/schema.js").CharacterStyle} CharacterStyle
@@ -36,6 +37,7 @@ import { createReference } from "./reference.js";
  *
  * @typedef {object} EditorServices
  * @property {import("../settings/store.js").SettingsStore} store
+ * @property {import("../settings/revisions.js").RevisionStore} revisions
  * @property {import("../st/stylesheets.js").StyleSheets} styleSheets
  * @property {import("../st/font-loader.js").FontLoader} fontLoader
  * @property {(stChar: STCharacter, options: { style: CharacterStyle, request: string }) => Promise<import("../ai/request.js").PreparedRequest>} prepareAiRequest
@@ -111,6 +113,7 @@ class StyleEditor {
     #aiResult = h("div", { class: "dc-ai-result" });
     /** Shown on every tab while a style from the AI isn't saved. */
     #pendingBar = h("div", { class: "dc-pending" });
+    #revisionList;
     /** A running request. @type {AbortController?} */
     #aiRequest = null;
 
@@ -134,9 +137,20 @@ class StyleEditor {
             stChar, getTarget: () => this.#getColorField()?.label ?? (this.#part === "bubbles" ? "Bubble color" : "Dialogue color"),
             onPick: hex => this.#pickColor(hex),
         });
-        this.#undoButton = createButton("fa-rotate-left", "Undo changes", "Go back to how it was when you opened the editor.", () => {
-            this.#discardAi();
-            this.#replace(this.#initial);
+        this.#revisionList = createRevisionList({
+            stChar, revisions: services.revisions, notify: services.notify,
+            getStyle: () => this.#style,
+            getSaved: () => this.#ai.applied,
+            getBase: () => this.#ai.revision?.base ?? this.#style,
+            getPreviewed: () => this.#ai.revision?.id ?? null,
+            onPreview: preview => this.#previewRevision(preview),
+            onApply: () => this.#applyPending(),
+        });
+        this.#undoButton = createButton("fa-rotate-left", "Undo changes", "Go back to how it was when you opened the editor.", async () => {
+            if (await this.#saveRevision("undo")) {
+                this.#discardAi();
+                this.#replace(this.#initial);
+            }
         });
         this.#resetButton = createButton("fa-eraser", "Reset", "Reset everything to the default: the avatar's color on dialogue, and nothing else. Asks first.", () => this.#reset());
     }
@@ -181,6 +195,7 @@ class StyleEditor {
             });
             popup.dlg.classList.add("dc-editor-popup");
             this.refresh();
+            this.#revisionList.open();
             await popup.show();
         }
         finally {
@@ -221,21 +236,75 @@ class StyleEditor {
         styleSheets.schedule(this.#stChar.type);
     }
 
-    /** Shows the AI's current version. */
-    #showAiVersion() {
-        if (this.#ai.current) {
-            this.#style = structuredClone(this.#ai.current.style);
-        }
+    /** Shows the previewed revision, or the AI's current version, or the saved style. */
+    #showVersion() {
+        this.#style = structuredClone(this.#ai.shown?.style ?? this.#ai.applied);
         this.#showPreview(this.#ai.isPending ? this.#style : null);
         this.refresh();
     }
 
-    #applyAi() {
+    /** @param {{ id: string, label: string, style: CharacterStyle }?} preview `null` stops it. */
+    #previewRevision(preview) {
+        if (this.#closed || (!preview && !this.#ai.revision)) {
+            return;
+        }
+        const base = this.#ai.revision?.base ?? structuredClone(this.#style);
+        this.#ai.revision = preview && { ...preview, base };
+        this.#showVersion();
+    }
+
+    /**
+     * Saves the style as a revision before it's replaced.
+     *
+     * @param {string} cause One of `REVISION_CAUSES`.
+     * @returns {Promise<boolean>} Whether to go on.
+     */
+    async #saveRevision(cause) {
+        const { revisions } = this.#services;
+        try {
+            await revisions.addAutomatic(this.#stChar, structuredClone(this.#ai.applied), { cause });
+            this.#revisionList.reload();
+            return true;
+        }
+        catch (error) {
+            console.error("[XDC] The revision couldn't be saved.", error);
+            const popup = new Popup(h("div", {}, h("h3", {}, "Go on without a revision?"),
+                h("p", {}, `The current style couldn't be saved as a revision: ${error?.message ?? error}`)), POPUP_TYPE.CONFIRM, "", {
+                okButton: "Go on", cancelButton: "Cancel", defaultResult: POPUP_RESULT.CANCELLED,
+            });
+            popup.dlg.classList.add("dc-revision-popup");
+            return await popup.show() === POPUP_RESULT.AFFIRMATIVE;
+        }
+    }
+
+    /** @returns {Promise<boolean>} Whether it was applied. */
+    async #applyPending() {
+        if (!this.#ai.isPending) {
+            this.#previewRevision(null);
+            return true;
+        }
+        if (!await this.#saveRevision(this.#ai.revision ? "restore" : "ai")) {
+            return false;
+        }
         const style = structuredClone(this.#style);
+        if (this.#ai.revision) {
+            this.#ai.discard();
+        }
         this.#ai.apply(style);
         this.#showPreview(null);
         this.#services.store.setStyle(this.#stChar, style, this);
         this.refresh();
+        return true;
+    }
+
+    /** Goes back to what was shown before: the AI's version if a revision is previewed, or the saved style. */
+    #discardPending() {
+        if (this.#ai.revision) {
+            this.#previewRevision(null);
+        }
+        else {
+            this.#discardAi();
+        }
     }
 
     #discardAi() {
@@ -250,14 +319,14 @@ class StyleEditor {
         if (!this.#ai.isPending) {
             return true;
         }
-        const popup = new Popup(h("div", {}, h("h3", {}, "Apply the AI's changes?"), h("p", {}, "They're only previewed so far.")), POPUP_TYPE.CONFIRM, "", {
-            okButton: "Apply", cancelButton: "Discard",
+        const title = this.#ai.revision ? "Restore the revision?" : "Apply the AI's changes?";
+        const popup = new Popup(h("div", {}, h("h3", {}, title), h("p", {}, this.#ai.revision ? "It's only previewed so far." : "They're only previewed so far.")), POPUP_TYPE.CONFIRM, "", {
+            okButton: this.#ai.revision ? "Restore" : "Apply", cancelButton: "Discard",
         });
         popup.dlg.classList.add("dc-apply-popup");
         const result = await popup.show();
         if (result === POPUP_RESULT.AFFIRMATIVE) {
-            this.#applyAi();
-            return true;
+            return this.#applyPending();
         }
         if (result === POPUP_RESULT.NEGATIVE) {
             this.#discardAi();
@@ -276,12 +345,14 @@ class StyleEditor {
         const name = getCharacterInfo(this.#stChar).name || this.#stChar.avatarName;
         const text = h("div", {},
             h("p", {}, "All work on ", h("b", {}, name), "'s style will be reset to the default: colors, gradients, animations and effects, of both text and bubbles."),
-            h("p", {}, h("b", {}, "Changes made since you opened the editor can't be brought back."), " Until you close it, Undo changes still goes back to how it was when you opened it."));
+            this.#services.revisions.isAutomatic
+                ? h("p", {}, "It's saved as a revision first, so you can bring it back from the Revisions tab.")
+                : h("p", {}, h("b", {}, "Automatic revisions are off, so this can't be brought back."), " Until you close the editor, Undo changes still goes back to how it was when you opened it."));
         const popup = new Popup(h("div", {}, h("h3", {}, "Reset everything?"), text), POPUP_TYPE.CONFIRM, "", {
             okButton: "Reset everything", cancelButton: "Cancel", defaultResult: POPUP_RESULT.CANCELLED,
         });
         popup.dlg.classList.add("dc-reset-popup");
-        if (await popup.show() === POPUP_RESULT.AFFIRMATIVE) {
+        if (await popup.show() === POPUP_RESULT.AFFIRMATIVE && await this.#saveRevision("reset")) {
             this.#part = "text";
             this.#discardAi();
             this.#replace(createDefaultStyle());
@@ -298,6 +369,7 @@ class StyleEditor {
         this.#updateVisibility();
         this.#reference.refresh();
         this.#refreshAi();
+        this.#revisionList.refresh();
         this.#parts.text.colorInput.set(this.#style.color.custom);
         this.#parts.bubbles.colorInput.set(this.#style.bubble.color.custom);
 
@@ -400,6 +472,7 @@ class StyleEditor {
             ["animation", "fa-film", "Animation", this.#createAnimationTab()],
             ["effects", "fa-star", "Effects", this.#createEffectsTab()],
             ["ai", "fa-wand-magic-sparkles", "AI", this.#createAiTab()],
+            ["revisions", "fa-clock-rotate-left", "Revisions", this.#panel(this.#revisionList.element)],
         ]);
         const tabList = h("div", { class: "dc-tabs", role: "tablist" });
         /** @type {Map<string, HTMLElement>} */
@@ -448,7 +521,7 @@ class StyleEditor {
                 h("div", { class: "dc-button-row dc-editor-actions" }, this.#createCopySelect(), this.#reference.button, this.#undoButton, this.#resetButton)),
             h("div", { class: "dc-preview" }, this.#previewMessage, this.#pendingBar, this.#reference.panel),
             tabList,
-            this.#when(this.#createPartSwitch(), () => this.#hasParts() && lastTab !== "ai" && lastTab !== "font"),
+            this.#when(this.#createPartSwitch(), () => this.#hasParts() && !["ai", "font", "revisions"].includes(lastTab)),
             ...tabs.map(([, , , panel]) => panel));
         editor.addEventListener("focusin", (event) => {
             const field = event.target instanceof Element && event.target.closest(".dc-color-input-combo");
@@ -498,12 +571,13 @@ class StyleEditor {
             h("option", { value: "" }, "Copy from…"),
             ...options.map(({ char, name }, i) => h("option", { value: String(i) }, char.type === "persona" ? `${name} (persona)` : name)));
         select.disabled = options.length === 0;
-        select.addEventListener("change", () => {
+        select.addEventListener("change", async () => {
             const option = options[Number(select.value)];
-            if (select.value !== "" && option) {
+            const isChosen = select.value !== "" && option;
+            select.value = "";
+            if (isChosen && await this.#saveRevision("copy")) {
                 this.#replace(store.getStyle(option.char));
             }
-            select.value = "";
         });
         return select;
     }
@@ -1001,7 +1075,7 @@ class StyleEditor {
             h("div", { class: "dc-button-row" },
                 this.#when(send, isIdle), this.#when(preview, isIdle), this.#when(prompts, isIdle),
                 this.#when(busy, () => !isIdle()), this.#when(cancel, () => !isIdle())),
-            this.#when(this.#aiResult, () => this.#ai.versions.length > 0),
+            this.#when(this.#aiResult, () => this.#ai.versions.length > 0 && !this.#ai.revision),
             h("details", { class: "dc-layer-more" }, h("summary", {}, "More options"), h("div", { class: "dc-group-body" },
                 this.#add(createSelect({
                     label: "Hard-to-read colors", title: "For this model: whether text colors from the AI are corrected if they're hard to read.",
@@ -1049,7 +1123,8 @@ class StyleEditor {
             const proposal = await sendRequest(prepared, controller.signal);
             if (!controller.signal.aborted && !this.#closed) {
                 this.#ai.add({ ...proposal, request, base: before }, before);
-                this.#showAiVersion();
+                this.#showVersion();
+                this.#keepAiResult(proposal.style, request, prepared);
             }
         }
         catch (error) {
@@ -1067,6 +1142,24 @@ class StyleEditor {
         }
     }
 
+    /**
+     * The AI's versions would be lost when the editor closes.
+     *
+     * @param {CharacterStyle} style
+     * @param {string} request
+     * @param {import("../ai/request.js").PreparedRequest} prepared
+     */
+    async #keepAiResult(style, request, prepared) {
+        try {
+            await this.#services.revisions.addAutomatic(this.#stChar, style, { cause: "result", request, model: describeModel(prepared) });
+            this.#revisionList.reload();
+        }
+        catch (error) {
+            console.error("[XDC] The AI's style couldn't be saved as a revision.", error);
+            this.#services.notify(`The AI's style couldn't be saved as a revision: ${error?.message ?? error}`, "warning");
+        }
+    }
+
     /** Makes the colors of the shown version readable that the AI chose. */
     #fixReadability() {
         const { current } = this.#ai;
@@ -1080,12 +1173,13 @@ class StyleEditor {
     }
 
     #refreshAi() {
-        const { current, versions, index, isPending } = this.#ai;
+        const { current, versions, index, isPending, revision } = this.#ai;
         this.#pendingBar.hidden = !isPending;
-        const createApply = () => createButton("fa-check", "Apply", "Save this style.", () => this.#applyAi());
-        const createDiscard = () => createButton("fa-xmark", "Discard", "Go back to the saved style.", () => this.#discardAi());
+        const createApply = () => createButton("fa-check", revision ? "Restore" : "Apply", "Save this style.", () => this.#applyPending());
+        const createDiscard = () => createButton("fa-xmark", "Discard", revision ? "Stop the preview." : "Go back to the saved style.", () => this.#discardPending());
         this.#pendingBar.replaceChildren(
-            h("span", {}, h("i", { class: "fa-solid fa-wand-magic-sparkles" }), " AI preview, not saved."),
+            h("span", {}, h("i", { class: `fa-solid ${revision ? "fa-clock-rotate-left" : "fa-wand-magic-sparkles"}` }),
+                revision ? ` Revision preview, not saved: ${revision.label}` : " AI preview, not saved."),
             h("div", { class: "dc-button-row" }, createApply(), createDiscard()));
         if (!current) {
             this.#aiResult.replaceChildren();
@@ -1095,7 +1189,7 @@ class StyleEditor {
         const step = (/** @type {number} */ offset, /** @type {string} */ icon, /** @type {string} */ title) => {
             const button = createButton(icon, "", title, () => {
                 this.#ai.step(offset);
-                this.#showAiVersion();
+                this.#showVersion();
             });
             button.classList.toggle("disabled", !versions[index + offset]);
             return button;
@@ -1103,7 +1197,7 @@ class StyleEditor {
         const tryAgain = () => {
             const { request } = current;
             this.#ai.step(-1);
-            this.#showAiVersion();
+            this.#showVersion();
             this.#askAi(request);
         };
         this.#aiResult.replaceChildren(
