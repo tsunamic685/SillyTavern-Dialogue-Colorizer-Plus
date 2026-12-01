@@ -30,9 +30,10 @@ In order of complexity.
     - [x] The AI knows the colors of the theme. A start for theme styling.
     - [x] Copes better with small models, which often ignore the format: repair replies, keep text readable, and retry
     - [x] The user says how smart a model is, every text can be edited and previewed, web search is off unless turned on, structured output
-5. [ ] **Revisions** of styles (and CSS later), saved by hand and automatically, then **vision**
+5. [x] **Revisions** of styles (and CSS later), saved by hand and automatically, then **vision**
     - [x] Revisions of styles
-    - [ ] Vision
+    - [x] Vision
+    - [ ] Test vision with a real model that can see images
 6. [ ] **Themes:** let an AI make whole SillyTavern themes
     - [ ] Saved only when the user does so: as a character or group theme, or as a global theme, which is a normal SillyTavern theme
     - [ ] Opening a chat applies its theme, or goes back to the global one. SillyTavern's own settings aren't changed.
@@ -55,7 +56,7 @@ Done in between the increments above, or not scheduled yet.
 
 - [x] **Effects:** more customization, like the color of the shimmer
 - [x] **Reference:** a button that shows the avatar of the character or persona, e.g. to pick colors from it
-- [ ] **Vision:** if the model can see images, optionally send it an image of the text, to revise it; or an image of e.g. handwriting, to recreate it as closely as possible
+- [x] **Vision:** if the model can see images, optionally send it an image of the text, to revise it; or an image of e.g. handwriting, to recreate it as closely as possible
 - [ ] **Console:** view and edit the raw code of effects, and paste existing ones. Only styles, never scripts, and nothing that loads from other sites, as pasted code may come from others.
 
 After the dialogue features are complete:

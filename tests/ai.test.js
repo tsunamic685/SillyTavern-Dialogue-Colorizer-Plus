@@ -6,6 +6,7 @@ import { extractJson } from "../src/ai/json.js";
 import { parseStyleReply, toHex, UnusableReplyError } from "../src/ai/parse.js";
 import { AI_PARTS, AI_STRENGTHS, takeParts } from "../src/ai/parts.js";
 import { buildPrompt, fillMacros } from "../src/ai/prompt.js";
+import { addImage, checkImage, createContent, describeRequest } from "../src/ai/image.js";
 import { CONCERNS } from "../src/ai/concerns.js";
 import { correctsColors, MODEL_LEVELS } from "../src/ai/levels.js";
 import { getText, MACROS, setText, TEXTS } from "../src/ai/texts.js";
@@ -395,4 +396,40 @@ test("AI settings are repaired", () => {
     assert.equal(sanitizeAi({ prompt: "a {{format}}" }).texts.capable.main, "a {{format}}");
     assert.deepEqual(sanitizeAi({ prompt: "old" }).texts, defaults.texts);
     assert.deepEqual(getModelSettings(defaults, "toString"), { level: "capable", readable: "auto" });
+});
+
+test("images are described in the prompt, and never required", () => {
+    const prompt = (changes) => buildPrompt(promptOptions(changes)).prompt;
+    const { preview, own } = { preview: TEXTS["image.preview"].defaults.capable, own: TEXTS["image.own"].defaults.capable };
+    assert.ok(!prompt({}).includes(preview) && !prompt({}).includes(own));
+    assert.ok(prompt({ image: "preview" }).includes(`${TEXTS.request.defaults.capable} ${preview}`));
+    assert.ok(prompt({ image: "own" }).includes(`Request: ${own}`));
+    assert.ok(prompt({ image: "own", request: "Only its colors." }).includes(`Request: Only its colors. ${own}`));
+    // Edited prompts get it too, as it's part of the request.
+    assert.ok(prompt({ image: "own", edited: { capable: { main: "{{request}}" } } }).includes(own));
+    assert.equal(sanitizeAi({}).sendImage, false);
+    assert.equal(sanitizeAi({ sendImage: "yes" }).sendImage, false);
+});
+
+test("images in requests", () => {
+    const image = { url: "data:image/png;base64,AAAA", detail: "high" };
+    assert.equal(createContent("hi", null), "hi");
+    const messages = [{ role: "system", content: "s" }, { role: "user", content: "a" }, { role: "user", content: "b" }, { role: "assistant", content: "c" }];
+    assert.equal(addImage(messages, image), true);
+    assert.deepEqual(messages[2].content, [{ type: "text", text: "b" }, { type: "image_url", image_url: image }]);
+    assert.equal(messages[1].content, "a");
+    assert.equal(addImage("text", image), false);
+    assert.equal(addImage([{ role: "system", content: "s" }], image), false);
+    const { text, images } = describeRequest({ messages });
+    assert.ok(!text.includes("AAAA") && text.includes("image below"));
+    assert.deepEqual(images, [image.url]);
+});
+
+test("images are only changed where it's necessary", () => {
+    const large = `data:image/png;base64,${"A".repeat(3 * 1024 * 1024)}`;
+    assert.deepEqual(checkImage("data:image/png;base64,AA", "openrouter"), { scale: false, convert: false });
+    assert.deepEqual(checkImage("data:image/gif;base64,AA", "openai"), { scale: false, convert: true });
+    assert.deepEqual(checkImage("data:image/svg+xml;utf8,AA", "openai"), { scale: false, convert: true });
+    assert.deepEqual(checkImage(large, "openai"), { scale: false, convert: false });
+    assert.deepEqual(checkImage(large, "openrouter"), { scale: true, convert: false });
 });

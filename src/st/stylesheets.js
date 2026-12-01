@@ -75,6 +75,17 @@ export class StyleSheets {
         }
     }
 
+    /**
+     * Updates right away.
+     *
+     * @param {string} type
+     */
+    async flush(type) {
+        clearTimeout(this.#scheduled.get(type));
+        this.#scheduled.delete(type);
+        await this.#update(type);
+    }
+
     /** @param {string} type */
     async #update(type) {
         const sheet = this.#sheets.get(type);

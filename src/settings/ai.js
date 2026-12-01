@@ -33,6 +33,8 @@ export function createDefaultAi() {
         webSearch: false,
         /** Send the character's description, not only its name. */
         sendCard: true,
+        /** Send an image of the preview, or the user's own. */
+        sendImage: false,
         /** Whether to use structured output where it's supported; a key of {@link STRUCTURED_MODES}. */
         structured: "auto",
         /** Show what will be sent before every request. */
@@ -63,7 +65,7 @@ function sanitizeOwnTexts(raw) {
 export function sanitizeAi(raw) {
     const defaults = createDefaultAi();
     const ai = isObject(raw) ? raw : {};
-    const boolean = (/** @type {"webSearch" | "sendCard" | "previewFirst"} */ key) => typeof ai[key] === "boolean" ? ai[key] : defaults[key];
+    const boolean = (/** @type {"webSearch" | "sendCard" | "sendImage" | "previewFirst"} */ key) => typeof ai[key] === "boolean" ? ai[key] : defaults[key];
     const parts = Object.keys(AI_PARTS).filter(part => Array.isArray(ai.parts) && ai.parts.includes(part));
     const ownStrengths = sanitizeOwnTexts(ai.ownStrengths);
     const ownConcerns = sanitizeOwnTexts(ai.ownConcerns);
@@ -95,6 +97,7 @@ export function sanitizeAi(raw) {
         texts,
         webSearch: boolean("webSearch"),
         sendCard: boolean("sendCard"),
+        sendImage: boolean("sendImage"),
         structured: Object.hasOwn(STRUCTURED_MODES, ai.structured ?? "") ? ai.structured : defaults.structured,
         previewFirst: boolean("previewFirst"),
     };

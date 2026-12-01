@@ -1,3 +1,4 @@
+import { describeRequest, getImageSize, MAX_LIMITED_SIDE } from "../ai/image.js";
 import { MODEL_LEVELS } from "../ai/levels.js";
 import { alwaysSearches, describeModel } from "../ai/request.js";
 import { getContext, Popup, POPUP_RESULT, POPUP_TYPE } from "../st/host.js";
@@ -16,6 +17,15 @@ async function countTokens(text) {
     catch {
         return null;
     }
+}
+
+/** @param {import("../ai/image.js").PreparedImage} image */
+function createImage({ kind, url, detail, scaled, missingFonts }) {
+    return h("details", { class: "dc-layer-more", open: true }, h("summary", {}, "Image"), h("div", { class: "dc-group-body" },
+        h("img", { class: "dc-sent-image", src: url, alt: kind === "own" ? "Your own image" : "The preview" }),
+        h("small", { class: "dc-hint" }, `${kind === "own" ? "Your own image" : "The preview"}, ${Math.round(getImageSize(url) / 1024)} KB, quality: ${detail}.`,
+            scaled ? ` Scaled to at most ${MAX_LIMITED_SIDE} pixels, as SillyTavern does with images over 2 MB for this source.` : ""),
+        ...(missingFonts.length > 0 ? [h("small", { class: "dc-hint dc-hint-warn" }, `Couldn't be drawn with its font: ${missingFonts.join(", ")}.`)] : [])));
 }
 
 /**
@@ -80,10 +90,11 @@ export async function previewRequest(prepared, store) {
     const content = h("div", { class: "dc-editor" },
         h("h3", { class: "dc-editor-title" }, "What will be sent"),
         h("div", { class: "dc-hint" }, describe(prepared).join(" · ")),
-        h("div", { class: "dc-hint" }, "Tokens: ", tokens, " (counted for the current connection)"),
+        h("div", { class: "dc-hint" }, "Tokens: ", tokens, ` (counted for the current connection)${prepared.image ? ", and the image" : ""}`),
         h("label", { for: ids.system }, "System prompt"), system,
         h("label", { for: ids.prompt }, "Prompt"), prompt,
         h("small", { class: "dc-hint" }, "Changes here are for this request only."),
+        ...(prepared.image ? [createImage(prepared.image)] : []),
         ...(schemaText ? [h("details", { class: "dc-layer-more" }, h("summary", {}, "Schema for structured output"), h("pre", { class: "dc-macro-value" }, JSON.stringify(prepared.schema, null, 1)))] : []),
         h("small", { class: "dc-hint" }, "SillyTavern adds the settings of the connection, and instruct templates for text completion. Its server and the provider can change or add more. See “What was sent” after a request."),
         h("div", { class: "dc-button-row dc-prompt-actions" }, copy, h("label", { class: "checkbox_label" }, always, h("span", {}, "Preview every request"))));
@@ -112,7 +123,8 @@ export async function showSentRequests(sent) {
             h("small", { class: "dc-hint" }, complete
                 ? "As handed to SillyTavern's server, which converts it for the provider."
                 : "As handed to SillyTavern, which adds the profile's preset and instruct template."),
-            h("pre", { class: "dc-macro-value" }, JSON.stringify(request, null, 2)),
+            h("pre", { class: "dc-macro-value" }, describeRequest(request).text),
+            ...describeRequest(request).images.map(src => h("img", { class: "dc-sent-image", src, alt: "Image that was sent" })),
         ]));
     const popup = new Popup(content, POPUP_TYPE.TEXT, "", { okButton: "Close", wide: true, allowVerticalScrolling: true, leftAlign: true });
     popup.dlg.classList.add("dc-editor-popup");

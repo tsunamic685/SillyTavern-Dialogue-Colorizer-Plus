@@ -36,11 +36,11 @@ function notify(message, type) {
 
 /**
  * @param {STCharacter} stChar
- * @param {{ style: import("./style/schema.js").CharacterStyle, request: string }} options
+ * @param {{ style: import("./style/schema.js").CharacterStyle, request: string, image?: import("./ai/image.js").RequestImage? }} options
  * @param {Partial<import("./settings/ai.js").AiSettings>=} settings Instead of the saved ones.
  */
-function prepareAiRequest(stChar, { style, request }, settings = {}) {
-    return prepareRequest(stChar, { style, request, settings: structuredClone({ ...store.core.ai, ...settings }), fontLoader });
+function prepareAiRequest(stChar, { style, request, image = null }, settings = {}) {
+    return prepareRequest(stChar, { style, request, image, settings: structuredClone({ ...store.core.ai, ...settings }), fontLoader });
 }
 
 /** @param {STCharacter} stChar */

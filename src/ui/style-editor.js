@@ -16,6 +16,7 @@ import { makeReadable } from "../ai/parse.js";
 import { AI_PARTS, AI_STRENGTHS } from "../ai/parts.js";
 import { alwaysSearches, describeModel, getModelInfo, listModels, sendRequest } from "../ai/request.js";
 import { getModelSettings } from "../settings/ai.js";
+import { drawElement } from "../st/snapshot.js";
 import { getTextBackground } from "../st/theme.js";
 import { createAiOptions } from "./ai-options.js";
 import { openPromptEditor } from "./prompt-editor.js";
@@ -25,6 +26,7 @@ import { createFontPicker } from "./font-picker.js";
 import { createGradientEditor } from "./gradient-editor.js";
 import { createLayerList } from "./layer-list.js";
 import { createReference } from "./reference.js";
+import { createImageInput } from "./image-input.js";
 import { createRevisionList } from "./revision-list.js";
 
 /**
@@ -40,7 +42,7 @@ import { createRevisionList } from "./revision-list.js";
  * @property {import("../settings/revisions.js").RevisionStore} revisions
  * @property {import("../st/stylesheets.js").StyleSheets} styleSheets
  * @property {import("../st/font-loader.js").FontLoader} fontLoader
- * @property {(stChar: STCharacter, options: { style: CharacterStyle, request: string }) => Promise<import("../ai/request.js").PreparedRequest>} prepareAiRequest
+ * @property {(stChar: STCharacter, options: { style: CharacterStyle, request: string, image?: import("../ai/image.js").RequestImage? }) => Promise<import("../ai/request.js").PreparedRequest>} prepareAiRequest
  * @property {(message: string, type: "error" | "warning" | "success" | "info") => void} notify
  */
 
@@ -114,6 +116,8 @@ class StyleEditor {
     /** Shown on every tab while a style from the AI isn't saved. */
     #pendingBar = h("div", { class: "dc-pending" });
     #revisionList;
+    /** @type {ReturnType<typeof createImageInput>} */
+    #imageInput;
     /** A running request. @type {AbortController?} */
     #aiRequest = null;
 
@@ -994,6 +998,7 @@ class StyleEditor {
         model.addEventListener("change", () => {
             settings().model = model.value;
             store.saveCore();
+            this.refresh();
         });
         fillModels();
 
@@ -1038,6 +1043,7 @@ class StyleEditor {
             strength.value = settings().strength;
         } });
 
+        this.#imageInput = createImageInput({ store, notify, onChange: () => this.refresh() });
         const requestId = uniqueId();
         const request = h("textarea", {
             id: requestId, class: "text_pole textarea_compact dc-ai-request", rows: 2,
@@ -1072,6 +1078,7 @@ class StyleEditor {
             h("div", { class: "dc-row", title: "Only tells the AI. Nothing is enforced by this." }, h("label", {}, "Ask it to avoid"), concernChips),
             h("label", { for: requestId }, "Request"),
             request,
+            this.#add(this.#imageInput),
             h("div", { class: "dc-button-row" },
                 this.#when(send, isIdle), this.#when(preview, isIdle), this.#when(prompts, isIdle),
                 this.#when(busy, () => !isIdle()), this.#when(cancel, () => !isIdle())),
@@ -1115,11 +1122,14 @@ class StyleEditor {
         this.#aiRequest = controller;
         this.refresh();
         const before = structuredClone(this.#style);
+        let hasImage = false;
         try {
-            const prepared = await prepareAiRequest(this.#stChar, { style: before, request });
+            const image = await this.#createImage();
+            const prepared = await prepareAiRequest(this.#stChar, { style: before, request, image });
             if ((preview && !await previewRequest(prepared, store)) || controller.signal.aborted || this.#closed) {
                 return;
             }
+            hasImage = prepared.image !== null;
             const proposal = await sendRequest(prepared, controller.signal);
             if (!controller.signal.aborted && !this.#closed) {
                 this.#ai.add({ ...proposal, request, base: before }, before);
@@ -1131,7 +1141,8 @@ class StyleEditor {
             // Stopping can show up as any kind of error.
             if (!controller.signal.aborted) {
                 console.error("[XDC] The AI request failed.", error);
-                notify(`The AI couldn't change the style: ${error?.cause?.message ?? error?.message ?? error}`, "error");
+                const image = hasImage ? " It was asked with an image, which the model may not support." : "";
+                notify(`The AI couldn't change the style: ${error?.cause?.message ?? error?.message ?? error}${image}`, "error");
             }
         }
         finally {
@@ -1139,6 +1150,28 @@ class StyleEditor {
             if (!this.#closed) {
                 this.refresh();
             }
+        }
+    }
+
+    /** @returns {Promise<import("../ai/image.js").RequestImage?>} The image to send, if there's one. */
+    async #createImage() {
+        const { store, styleSheets } = this.#services;
+        const { sendImage, model } = store.core.ai;
+        if (!sendImage || getModelInfo(model).kind !== "chat") {
+            return null;
+        }
+        const own = this.#imageInput.getOwn();
+        if (own) {
+            return { kind: "own", url: own, missingFonts: [] };
+        }
+        try {
+            // Changes are usually shown a moment later.
+            await styleSheets.flush(this.#stChar.type);
+            // Only bubbles have a box in the chat too.
+            return { kind: "preview", ...await drawElement(this.#previewMessage, getTextBackground(this.#stChar).background, this.#style.targets.bubbles) };
+        }
+        catch (error) {
+            throw new Error(`The preview couldn't be drawn (${error?.message ?? error}). Use your own image, or turn off "Send an image".`);
         }
     }
 

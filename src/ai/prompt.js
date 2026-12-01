@@ -27,6 +27,7 @@ export function fillMacros(template, getValue) {
  * @property {Record<string, boolean>} concerns Which ones are on, by key or id.
  * @property {import("./texts.js").OwnText[]} ownConcerns
  * @property {string} request What the user asked for (may be empty).
+ * @property {"preview" | "own" | null=} image What an attached image is.
  * @property {string} theme
  * @property {{ name: string, hex: string }[]} palette
  * @property {import("./format.js").AvailableFonts} fonts
@@ -39,7 +40,7 @@ export function fillMacros(template, getValue) {
  * @returns {Record<string, string>}
  */
 export function getMacroValues(options) {
-    const { edited, level, info, sendCard, style, parts, strength, ownStrengths, concerns, ownConcerns, request, theme, palette, fonts } = options;
+    const { edited, level, info, sendCard, style, parts, strength, ownStrengths, concerns, ownConcerns, request, image, theme, palette, fonts } = options;
     const text = (/** @type {string} */ key) => getText(edited, level, key);
     const { cardLength } = MODEL_LEVELS[level];
     const field = (/** @type {string} */ value) => {
@@ -59,7 +60,8 @@ export function getMacroValues(options) {
         theme,
         palette: palette.map(({ name: color, hex }) => `${color} ${hex}`).join(", "),
         style: JSON.stringify(toAiFormat(style, parts)),
-        request: [request.trim() || text("request"), strengthText].filter(Boolean).join(" "),
+        // An image of the user is a request by itself.
+        request: [request.trim() || (image === "own" ? "" : text("request")), image ? text(`image.${image}`) : "", strengthText].filter(Boolean).join(" "),
         concerns: [
             ...Object.keys(CONCERNS).filter(key => concerns[key]).map(key => text(`concern.${key}`)),
             ...ownConcerns.filter(({ id }) => concerns[id]).map(own => own.text),

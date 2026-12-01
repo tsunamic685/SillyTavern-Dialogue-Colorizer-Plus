@@ -910,6 +910,48 @@ div.dc-group,
     margin: 0;
 }
 
+/* ---------- Images for the AI ---------- */
+
+.dc-image {
+    display: flex;
+    gap: 10px;
+    padding: 8px;
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 8px;
+}
+
+.dc-image-drop {
+    border-style: dashed;
+    border-color: var(--SmartThemeQuoteColor, #e18a24);
+}
+
+.dc-image-text,
+.dc-image-notes {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.dc-image-own {
+    flex: 0 0 auto;
+    align-self: flex-start;
+    max-width: 35%;
+    max-height: 120px;
+    border-radius: 6px;
+    object-fit: contain;
+}
+
+.dc-sent-image {
+    max-width: 100%;
+    max-height: 60vh;
+    border-radius: 6px;
+    object-fit: contain;
+    object-position: left;
+}
+
 /* ---------- Revisions ---------- */
 
 .dc-revisions {

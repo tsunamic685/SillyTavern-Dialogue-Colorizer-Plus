@@ -11,6 +11,8 @@ import { describeTheme } from "../style/theme-colors.js";
 import { FontSource } from "../style/constants.js";
 import { parseStyleReply, UnusableReplyError } from "./parse.js";
 import { buildJsonSchema } from "./format.js";
+import { addImage, createContent } from "./image.js";
+import { getImageQuality, makeSendable } from "../st/images.js";
 import { correctsColors, MODEL_LEVELS } from "./levels.js";
 import { buildPrompt, fillMacros, getMacroValues } from "./prompt.js";
 import { getText } from "./texts.js";
@@ -148,6 +150,7 @@ async function getReadablePalette(stChar) {
  * @property {string} system
  * @property {string} prompt
  * @property {Record<string, any>?} schema Null without structured output.
+ * @property {import("./image.js").PreparedImage?} image
  * @property {boolean} correct Whether hard-to-read colors are corrected.
  * @property {(family: string) => { source: string, family: string }?} findFont
  * @property {Record<string, string>} macros
@@ -159,15 +162,20 @@ async function getReadablePalette(stChar) {
  * @param {CharacterStyle} options.style What it starts from.
  * @param {AiSettings} options.settings
  * @param {string} options.request What the user asked for (may be empty).
+ * @param {import("./image.js").RequestImage?=} options.image Only sent with chat completion.
  * @param {import("../st/font-loader.js").FontLoader} options.fontLoader
  * @returns {Promise<PreparedRequest>}
  */
-export async function prepareRequest(stChar, { style, settings, request, fontLoader }) {
+export async function prepareRequest(stChar, { style, settings, request, image = null, fontLoader }) {
     if (settings.model && !listModels().some(({ id }) => id === settings.model)) {
         throw new Error("The chosen connection profile doesn't exist anymore. Choose another model.");
     }
     const model = getModelInfo(settings.model);
     const modelSettings = getModelSettings(settings, model.key);
+    /** @type {import("./image.js").PreparedImage?} */
+    const sentImage = image && model.kind === "chat"
+        ? { ...image, ...await makeSendable(image.url, model.source), detail: getImageQuality(settings.model) }
+        : null;
     const { fonts, findFont } = await getFonts(fontLoader);
     const info = getCharacterInfo(stChar);
     const ownName = (/** @type {string} */ text) => fillNames(String(text ?? ""), stChar, info.name);
@@ -175,7 +183,7 @@ export async function prepareRequest(stChar, { style, settings, request, fontLoa
         edited: settings.texts, level: modelSettings.level, sendCard: settings.sendCard, style, parts: settings.parts,
         info: { name: info.name, description: ownName(info.description), personality: ownName(info.personality), scenario: ownName(info.scenario) },
         strength: settings.strength, ownStrengths: settings.ownStrengths, concerns: settings.concerns, ownConcerns: settings.ownConcerns,
-        request, theme: describeTheme(readTheme(), isUser(stChar)), palette: await getReadablePalette(stChar), fonts,
+        request, image: sentImage?.kind ?? null, theme: describeTheme(readTheme(), isUser(stChar)), palette: await getReadablePalette(stChar), fonts,
     };
     const { system, prompt } = buildPrompt(options);
     const canUseSchema = model.kind === "chat" || (model.kind === "text" && settings.model !== "" && TEXT_SCHEMA_BACKENDS.includes(model.source));
@@ -187,6 +195,7 @@ export async function prepareRequest(stChar, { style, settings, request, fontLoa
         stChar, style, settings, model, level: modelSettings.level, findFont,
         system: finish(system), prompt: finish(prompt),
         schema: wantsSchema && canUseSchema ? buildJsonSchema(settings.parts, fonts, simple) : null,
+        image: sentImage,
         correct: correctsColors(modelSettings),
         macros: getMacroValues(options),
     };
@@ -234,13 +243,13 @@ const asSent = (request) => JSON.parse(JSON.stringify(request));
  * @param {(sent: SentRequest) => void} onSent
  * @returns {Promise<string>}
  */
-async function send({ settings, model, system }, prompt, schema, signal, onSent) {
+async function send({ settings, model, system, image }, prompt, schema, signal, onSent) {
     const context = getContext();
     const { webSearch, maxTokens } = settings;
     const jsonSchema = schema && { name: SCHEMA_NAME, description: "The style of a character's messages", value: schema, strict: false, returnInvalid: true };
 
     if (settings.model) {
-        const messages = [{ role: "system", content: system }, { role: "user", content: prompt }];
+        const messages = [{ role: "system", content: system }, { role: "user", content: createContent(prompt, image) }];
         const override = model.kind === "chat"
             ? { enable_web_search: webSearch, ...(jsonSchema ? { json_schema: jsonSchema } : {}) }
             : (schema ? { json_schema: schema, grammar: NOT_SENT } : {});
@@ -257,6 +266,10 @@ async function send({ settings, model, system }, prompt, schema, signal, onSent)
     const onChatReady = (data) => {
         if (data?.type === "quiet") {
             data.enable_web_search = webSearch;
+            // Raw prompts can only be text.
+            if (image && !addImage(data.messages, image)) {
+                console.warn("[XDC] The image couldn't be added to the request.");
+            }
             onSent({ request: asSent(data), complete: true });
         }
     };
