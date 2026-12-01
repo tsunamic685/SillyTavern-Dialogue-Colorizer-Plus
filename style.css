@@ -340,6 +340,107 @@ div.dc-group,
     margin: 0;
 }
 
+/* ---------- Fonts ---------- */
+
+.dc-font-filter {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.dc-font-filter > .text_pole {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+}
+
+.dc-theme-fonts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.dc-theme-font {
+    padding: 3px 10px;
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 8px;
+    background: none;
+    color: inherit;
+    font-size: 1.1em;
+    cursor: pointer;
+}
+
+.dc-theme-font:hover {
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 15%, transparent);
+}
+
+.dc-theme-font[aria-pressed="true"] {
+    border-color: var(--SmartThemeQuoteColor, #e18a24);
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 40%, transparent);
+}
+
+.dc-theme-font:focus-visible {
+    outline: 2px solid var(--SmartThemeQuoteColor, #e18a24);
+    outline-offset: 2px;
+}
+
+.dc-notice {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--SmartThemeQuoteColor, #e18a24);
+    border-radius: 8px;
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 10%, transparent);
+}
+
+.dc-font-list {
+    height: 220px;
+    overflow-y: auto;
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 8px;
+}
+
+.dc-font {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 10px;
+    border: none;
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.dc-font-name {
+    font-size: 1.25em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dc-font small {
+    flex: none;
+    opacity: 0.6;
+}
+
+.dc-font:hover {
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 15%, transparent);
+}
+
+.dc-font[aria-selected="true"] {
+    font-weight: bold;
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 40%, transparent);
+}
+
+.dc-font:focus-visible {
+    outline: 2px solid var(--SmartThemeQuoteColor, #e18a24);
+    outline-offset: -2px;
+}
+
 /* ---------- Gradient editor ---------- */
 
 .dc-gradient-editor {
@@ -655,6 +756,7 @@ div.dc-group,
 
 .xdc-preview-mes {
     display: block;
+    font-family: var(--xdc-theme-font, inherit);
     padding: 6px 10px;
     border: 1px solid var(--SmartThemeBorderColor, #444);
     border-radius: 10px;
@@ -715,12 +817,6 @@ div.dc-group,
     initial-value: 0;
 }
 
-@property --xdc-pulse-color {
-    syntax: "<color>";
-    inherits: false;
-    initial-value: transparent;
-}
-
 @property --xdc-flicker {
     syntax: "<number>";
     inherits: false;
@@ -751,14 +847,8 @@ div.dc-group,
 }
 
 @keyframes xdc-pulse {
-    from {
-        --xdc-pulse: 0;
-        --xdc-pulse-color: transparent;
-    }
-    to {
-        --xdc-pulse: 1;
-        --xdc-pulse-color: var(--character-color);
-    }
+    from { --xdc-pulse: 0; }
+    to { --xdc-pulse: 1; }
 }
 
 /* Flicker: how it dims is in the timing function. */

@@ -19,8 +19,9 @@ In order of complexity.
 
 1. [x] **Color banding:** gradients without transitions between colors
 2. [x] **Effects:** additional effects that can be stacked on top of each other: neon, outline, shadow, underline, letter spacing and flicker. Animations can be combined too.
-3. [ ] **Fonts:** a font picker for Google Fonts, and for fonts installed on the device
-    - [ ] Every font has a fallback. Installed fonts may be missing on other devices, or for people a style is shared with, so they need a fallback that's available everywhere, like a similar Google font. The editor shows when a font is missing.
+3. [x] **Fonts:** a font picker for Google Fonts, fonts installed on the device, and fonts that themes import
+    - [x] Google Fonts are off by default, for privacy
+    - [x] Every font has a fallback. Installed and theme fonts may be missing on other devices, with other themes, or for people a style is shared with, so they need a fallback that's available everywhere, like a similar Google font. The editor shows when a font is missing.
 4. [ ] **AI expansion:** anything the user can do in the editor, an AI can do when given a prompt
     - [ ] Designs full styles: colors, gradient, font, effects and animation
     - [ ] Revises styles from instructions like "make it colder and spookier"
@@ -38,6 +39,11 @@ Done in between the increments above, or not scheduled yet.
 - [x] **Reset:** ask for confirmation first, with a clear warning that all work on that character is reset
 - [x] **Gradient editor:** show clearly what's selected
 - [ ] **Shimmering stars:** an effect like a starry night sky moving through the text
+
+- [ ] **Effects:** more customization, like the color of the shimmer
+- [ ] **Reference:** a button that shows the avatar of the character or persona, e.g. to pick colors from it
+- [ ] **Vision:** if the model can see images, optionally send it an image of the text, to revise it; or an image of e.g. handwriting, to recreate it as closely as possible
+- [ ] **Console:** view and edit the raw code of effects, and paste existing ones. Only styles, never scripts, and nothing that loads from other sites, as pasted code may come from others.
 
 After the dialogue features are complete:
 
@@ -60,7 +66,7 @@ Suggested, not agreed yet.
 - **Presets:** save a style under a name and apply it to any character
 - **Sharing:** export and import styles, or save them inside the character card
 - **Several characters:** edit more than one at once, give a group a matching set of distinct colors, and warn when two characters in a group are hard to tell apart
-- **Fonts:** only download the fonts that characters use, as Google sees the IP address of anyone who loads its fonts. Size, spacing and weight per character.
+- **Fonts:** spacing and weight per character
 - **Effects:** more of them. Candidates: wave, typewriter, glitch, texture or image fill
 - **Banding:** a set number of equal bands, as well as hard edges between the existing colors
 - **Editor:** keep the chat undimmed while it's open, and an undo that survives closing it

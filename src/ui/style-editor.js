@@ -1,6 +1,6 @@
-import { ColorSource, GradientSource, GradientType, MAX_GRADIENT_COLORS, MIN_GRADIENT_COLORS } from "../style/constants.js";
+import { ColorSource, FontSource, GradientSource, GradientType, MAX_GRADIENT_COLORS, MIN_GRADIENT_COLORS } from "../style/constants.js";
 import { ANIMATIONS, BUBBLE_ANIMATIONS, BUBBLE_EFFECTS, EFFECTS } from "../style/layers.js";
-import { createDefaultBubble, createDefaultStyle, isDefaultStyle, stylesEqual } from "../style/schema.js";
+import { createDefaultBubble, createDefaultStyle, toFontFamily, isDefaultStyle, stylesEqual } from "../style/schema.js";
 import { createSeparateBubble, getBubblePalette, resolveDialogueColor, resolveGradientStops } from "../style/resolve.js";
 import { evenlySpacedStops, DIALOGUE_COLOR_STOP } from "../style/stops.js";
 import { ExColor } from "../lib/ExColor.js";
@@ -10,6 +10,8 @@ import { getCharacterInfo } from "../st/character-info.js";
 import { getAvatarPalette } from "../st/palettes.js";
 import { STCharacter } from "../st/STCharacter.js";
 import { createButton, createCheckbox, createColorInput, createRange, createRow, createSelect, h, uniqueId } from "./controls.js";
+import { COMMON_FONTS, guessFallback } from "../fonts/fallbacks.js";
+import { createFontPicker } from "./font-picker.js";
 import { createGradientEditor } from "./gradient-editor.js";
 import { createLayerList } from "./layer-list.js";
 
@@ -25,6 +27,7 @@ import { createLayerList } from "./layer-list.js";
  * @typedef {object} EditorServices
  * @property {import("../settings/store.js").SettingsStore} store
  * @property {import("../st/stylesheets.js").StyleSheets} styleSheets
+ * @property {import("../st/font-loader.js").FontLoader} fontLoader
  * @property {(stChar: STCharacter) => Promise<ColorSuggestion>} suggestColors
  * @property {(message: string, type: "error" | "warning" | "success" | "info") => void} notify
  */
@@ -313,6 +316,7 @@ class StyleEditor {
     #createContent() {
         const tabs = /** @type {[string, string, string, HTMLElement][]} */ ([
             ["color", "fa-droplet", "Color", this.#createColorTab()],
+            ["font", "fa-font", "Font", this.#createFontTab()],
             ["gradient", "fa-fill-drip", "Gradient", this.#createGradientTab()],
             ["animation", "fa-film", "Animation", this.#createAnimationTab()],
             ["effects", "fa-star", "Effects", this.#createEffectsTab()],
@@ -364,7 +368,7 @@ class StyleEditor {
                 h("div", { class: "dc-button-row dc-editor-actions" }, this.#createCopySelect(), this.#undoButton, this.#resetButton)),
             h("div", { class: "dc-preview" }, this.#previewMessage),
             tabList,
-            this.#when(this.#createPartSwitch(), () => this.#hasParts() && lastTab !== "ai"),
+            this.#when(this.#createPartSwitch(), () => this.#hasParts() && lastTab !== "ai" && lastTab !== "font"),
             ...tabs.map(([, , , panel]) => panel));
     }
 
@@ -508,6 +512,167 @@ class StyleEditor {
             return;
         }
         this.#change(style => style.color.source = source);
+    }
+
+    #createFontTab() {
+        const { fontLoader } = this.#services;
+        const font = () => this.#style.font;
+        const isLocal = () => font().source === FontSource.LOCAL;
+        const isUsed = () => font().source !== FontSource.NONE;
+        const target = (/** @type {keyof CharacterStyle["font"]["targets"]} */ key, /** @type {string} */ label, /** @type {string} */ title) =>
+            this.#add(createCheckbox({ label, title, chip: true, ...this.#bind(s => s.font.targets[key], (s, v) => s.font.targets[key] = v) }));
+
+        // Installed fonts
+        const inputId = uniqueId();
+        const listId = uniqueId();
+        const dataList = h("datalist", { id: listId });
+        const setSuggestions = (/** @type {string[]} */ families) => dataList.replaceChildren(...families.map(value => h("option", { value })));
+        const input = h("input", { id: inputId, type: "text", class: "text_pole", placeholder: "Name of an installed font", spellcheck: false, autocomplete: "off" });
+        input.setAttribute("list", listId);
+        input.addEventListener("focus", () => {
+            if (dataList.children.length === 0) {
+                setSuggestions(COMMON_FONTS.filter(family => fontLoader.isInstalled(family)));
+            }
+        });
+        input.addEventListener("change", () => {
+            const family = toFontFamily(input.value);
+            if (!family && input.value.trim()) {
+                this.#services.notify("That isn't a font name.", "warning");
+            }
+            this.#setLocalFont(family);
+        });
+        input.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") {
+                event.preventDefault();
+                input.blur();
+            }
+        });
+        this.#controls.push({ element: input, sync: () => {
+            if (document.activeElement !== input) {
+                input.value = font().family;
+            }
+        } });
+        const listButton = createButton("fa-list", "List all", "Let the browser list all fonts on this device.", async () => {
+            try {
+                setSuggestions(await fontLoader.listInstalled());
+                input.focus();
+            }
+            catch (error) {
+                this.#services.notify(`The browser didn't list fonts: ${error?.message ?? error}`, "warning");
+            }
+        });
+        const status = h("small", {});
+        this.#controls.push({ element: status, sync: () => {
+            const { family, fallback, source } = font();
+            const available = source === FontSource.LOCAL && family ? fontLoader.isAvailable(family) : null;
+            status.className = available ? "dc-hint" : "dc-hint dc-hint-warn";
+            if (!family) {
+                status.textContent = "Enter the name of a font that's installed on this device, or that your theme imports.";
+            }
+            else if (available) {
+                const where = available === "theme" ? "✓ Imported by your theme. Other themes and devices" : "✓ Installed on this device. Devices without it";
+                status.textContent = `${where} use ${fallback}, if they load Google Fonts.`;
+            }
+            else {
+                status.textContent = `${family} isn't installed on this device or imported by your theme, so ${fontLoader.isGoogleAllowed ? fallback : "your theme's font"} is used instead.`;
+            }
+        } });
+
+        // Fonts of the theme
+        const themeFonts = h("div", { class: "dc-theme-fonts" });
+        const themeFontsRow = h("div", { class: "dc-row" }, h("label", {}, "From your theme"), themeFonts);
+        this.#controls.push({ element: themeFonts, sync: () => {
+            const families = isLocal() ? fontLoader.theme.list().filter(family => toFontFamily(family) === family) : [];
+            if (JSON.stringify(families) !== themeFonts.dataset.families) {
+                themeFonts.dataset.families = JSON.stringify(families);
+                themeFonts.replaceChildren(...families.map(family => {
+                    const button = h("button", { type: "button", class: "dc-theme-font", "data-family": family }, family);
+                    button.style.fontFamily = `"${family}"`;
+                    button.addEventListener("click", () => this.#setLocalFont(family));
+                    return button;
+                }));
+            }
+            for (const button of themeFonts.children) {
+                button.setAttribute("aria-pressed", String(/** @type {HTMLElement} */ (button).dataset.family === font().family));
+            }
+        } });
+
+        return this.#panel(h("div", { class: "dc-group-body" },
+            this.#add(createSelect({
+                label: "Font", options: [[FontSource.NONE, "Theme's font (unchanged)"], [FontSource.LOCAL, "Installed or theme font"], [FontSource.GOOGLE, "Google font"]],
+                get: () => font().source, set: value => this.#setFontSource(value),
+            })),
+            this.#when(h("div", { class: "dc-row" }, h("label", {}, "Use for"), h("div", { class: "dc-chips" },
+                target("dialogue", "Dialogue", "Text in quotation marks."),
+                target("names", "Name", "The name above each message."),
+                target("other", "Other text", "Narration and everything else in a message."))), isUsed),
+            this.#when(this.#add(createRange({
+                label: "Size", title: "Fonts differ a lot in how large they look.", min: 50, max: 200, step: 5, format: v => `${v}%`,
+                ...this.#bind(s => s.font.size, (s, v) => s.font.size = v),
+            })), isUsed),
+            this.#when(h("div", { class: "dc-group-body" },
+                this.#when(themeFontsRow, () => themeFonts.children.length > 0),
+                createRow("Font name", "A font that's installed on this device, or that your theme imports.", inputId,
+                    h("div", { class: "dc-font-filter" }, input, dataList, fontLoader.canListInstalled ? listButton : "")),
+                status,
+                h("details", { class: "dc-group" },
+                    h("summary", {}, h("h4", {}, "Fallback"), this.#fallbackStatus()),
+                    h("div", { class: "dc-group-body" },
+                        this.#hint("A Google font, used where the font is missing: on other devices, with other themes, and by people you share the style with."),
+                        this.#createGoogleFonts("Fallback font", () => font().fallback, family => this.#change(style => style.font.fallback = family)))),
+            ), isLocal),
+            this.#when(this.#createGoogleFonts("Google font", () => font().family, family => this.#change(style => style.font.family = family)),
+                () => font().source === FontSource.GOOGLE),
+        ));
+    }
+
+    /**
+     * A font picker, or if Google Fonts are off, a way to turn them on.
+     *
+     * @param {string} label
+     * @param {() => string} get
+     * @param {(family: string) => void} set
+     */
+    #createGoogleFonts(label, get, set) {
+        const { fontLoader, store } = this.#services;
+        const current = h("b", {});
+        this.#controls.push({ element: current, sync: () => current.textContent = get() });
+        const notice = h("div", { class: "dc-notice" },
+            h("div", {}, h("i", { class: "fa-solid fa-shield-halved" }), " ", h("b", {}, "Google Fonts are off to protect your privacy.")),
+            h("div", {}, "When they're on, your browser downloads fonts from Google, which can see your IP address. Only the fonts that characters use, and previews in this list, are downloaded. You can turn it off again in Extensions → Dialogue Colorizer."),
+            this.#when(h("div", {}, "Chosen: ", current, ". It isn't loaded, so your theme's font is used instead."), () => !!get()),
+            h("div", { class: "dc-button-row" }, createButton("fa-cloud-arrow-down", "Turn on Google Fonts", "Allows this for all characters.", () => {
+                store.core.fonts.google = true;
+                store.saveCore();
+            })));
+        return h("div", { class: "dc-group-body" },
+            this.#when(notice, () => !fontLoader.isGoogleAllowed),
+            this.#when(this.#add(createFontPicker({ label, fontLoader, get, set })), () => fontLoader.isGoogleAllowed));
+    }
+
+    #fallbackStatus() {
+        const status = h("span", { class: "dc-status" });
+        this.#controls.push({ element: status, sync: () => status.textContent = this.#style.font.fallback });
+        return status;
+    }
+
+    /** @param {string} source */
+    #setFontSource(source) {
+        this.#change(style => {
+            // The family of one source usually doesn't exist in the other.
+            Object.assign(style.font, { source, family: "", fallback: source === FontSource.LOCAL ? guessFallback("") : "" });
+        });
+    }
+
+    /** @param {string} family */
+    #setLocalFont(family) {
+        this.#change(({ font }) => {
+            // A fallback that was chosen on purpose is kept.
+            if (font.fallback === guessFallback(font.family)) {
+                font.fallback = guessFallback(family);
+            }
+            font.family = family;
+        });
     }
 
     #createGradientTab() {

@@ -6,11 +6,12 @@ This is a fork of [XanadusWorks/SillyTavern-Dialogue-Colorizer](https://github.c
 - **Every character and persona has its own style.** There are no global style settings: characters you never edited use their avatar's color on dialogue, and nothing else.
 - **Editor:** press the palette button next to *Add to Favorites* on a character card, or the one in the persona panel. Changes show in the chat right away. *Undo changes* goes back to how it was when you opened the editor, *Reset* goes back to the default after asking, and *Copy from…* copies the style of another character or persona.
   - **Color:** from the avatar, a custom color, or off; applied to dialogue, the name, *italic* narration and/or chat bubbles. Bubbles follow the text, or can be **customized separately** with their own colors, gradient, animations and effects.
+  - **Font:** a font installed on your device, one that your theme imports with its custom CSS, or a Google font (if you turn those on); for dialogue, the name and/or other text, with adjustable size. Installed and theme fonts always have a Google font as a fallback, which is only downloaded where the font is missing.
   - **Gradient:** for text and/or bubbles. Colors come from a hue shift, the avatar, or a visual gradient editor (click the bar to add a color, drag markers to move them, drag them off the bar to remove them). Linear, radial or conic. *Color bands* shows the colors as solid bands, without transitions.
   - **Animation:** Pan, Flow, Shimmer, Hue Cycle, Pulse and Flicker, each with its own duration. They can be combined. Respects "reduce motion".
   - **Effects:** glow, neon, outline, shadow, underline, bold and letter spacing. They're stacked in the order of the list, can be turned off separately, and some can be added more than once.
   - **AI:** sends the character's name, description, personality and scenario (or the persona description) to the API you're connected to and shows the suggested colors. Nothing changes until you press **Apply**.
-- **Extension settings** (Extensions → Dialogue Colorizer) only has settings of the extension itself: turning it off, the animation frame rate (15 FPS by default, to reduce GPU usage with blurred themes), the readability adjustment and the AI prompt.
+- **Extension settings** (Extensions → Dialogue Colorizer) only has settings of the extension itself: turning it off, the animation frame rate (15 FPS by default, to reduce GPU usage with blurred themes), the readability adjustment, Google Fonts and the AI prompt.
 - Styles follow characters when they're renamed or duplicated, and are removed when they're deleted.
 - Colors are available as CSS variables, scoped to each message to support group chats.
 
@@ -63,8 +64,11 @@ div.mes .mesIDDisplay:not(:empty), div.mes .mes_timer:not(:empty), div.mes .toke
 }
 ```
 
+## Privacy
+Nothing is loaded from Google unless you turn on *Load Google Fonts*, as Google can see the IP address of anyone who loads its fonts. When it's on, only fonts that characters use are downloaded, and previews of those you scroll to while choosing one. Themes that import fonts from Google do so by themselves; this setting doesn't affect them.
+
 ## Development
-The style, gradient, CSS and settings code in `src/style` and `src/settings` doesn't depend on SillyTavern. Test it with `npm test`.
+The style, gradient, font, CSS and settings code in `src/style`, `src/fonts` and `src/settings` doesn't depend on SillyTavern. Test it with `npm test`.
 
 ## Installation and Basic Usage
 Use ST's built-in third-party extension installer. Enter this repository's URL in the Extensions tab under "Install Extension".

@@ -22,6 +22,15 @@ export const GradientType = Object.freeze({
     CONIC: "conic",
 });
 
+/** Where a character's font comes from. */
+export const FontSource = Object.freeze({
+    /** The theme's font. */
+    NONE: "none",
+    GOOGLE: "google",
+    /** Installed on the device, or imported by the theme. May be missing elsewhere, so it has a Google font as a fallback. */
+    LOCAL: "local",
+});
+
 export const DEFAULT_COLOR_HEX = "#e18a24";
 export const DEFAULT_BUBBLE_HEX = "#3d2a18";
 export const DEFAULT_GRADIENT_END_HEX = "#b45ce1";

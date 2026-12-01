@@ -5,6 +5,7 @@ import {
     expEventSource, exp_event_type, getCurrentCharacter, getCurrentPersona, getMessageAuthor, isInGroupChat,
 } from "./st/events.js";
 import { eventSource, event_types, extension_settings, getContext, power_user, saveSettingsDebounced } from "./st/host.js";
+import { FontLoader } from "./st/font-loader.js";
 import { forgetAvatarPalette } from "./st/palettes.js";
 import { CharacterType, STCharacter } from "./st/STCharacter.js";
 import { keepAnimationsAligned, StyleSheets } from "./st/stylesheets.js";
@@ -17,7 +18,8 @@ import { createSettingsPanel } from "./ui/settings-panel.js";
 import { applySuggestion, openStyleEditor, refreshOpenEditor } from "./ui/style-editor.js";
 
 const store = new SettingsStore(extension_settings, saveSettingsDebounced);
-const styleSheets = new StyleSheets(store);
+const fontLoader = new FontLoader(() => store.core.fonts.google);
+const styleSheets = new StyleSheets(store, fontLoader);
 
 /**
  * @param {string} message
@@ -40,7 +42,7 @@ function suggestColors(stChar) {
 
 /** @param {STCharacter} stChar */
 function openEditor(stChar) {
-    openStyleEditor(stChar, { store, styleSheets, suggestColors, notify }).catch(error => {
+    openStyleEditor(stChar, { store, styleSheets, fontLoader, suggestColors, notify }).catch(error => {
         console.error("[XDC] The editor failed.", error);
         notify(`The editor couldn't be opened: ${error?.message ?? error}`, "error");
     });
@@ -187,7 +189,20 @@ function registerEvents() {
 
     store.onStyleChanged(({ character }) => styleSheets.schedule(character.type));
 
-    on(event_types.CHAT_CHANGED, () => styleSheets.schedule(CHARACTER));
+    // Fonts that a theme imports may make fallbacks unnecessary, or necessary again.
+    fontLoader.theme.onChanged(() => {
+        styleSheets.schedule(undefined, 250);
+        refreshOpenEditor();
+    });
+    store.onCoreChanged(() => {
+        styleSheets.schedule();
+        refreshOpenEditor();
+    });
+
+    on(event_types.CHAT_CHANGED, () => {
+        styleSheets.schedule(CHARACTER);
+        fontLoader.theme.refresh();
+    });
     // Members can be added to/removed from a group without the chat changing.
     on(event_types.GROUP_UPDATED, () => styleSheets.schedule(CHARACTER, 250));
     on(event_types.CHARACTER_EDITED, (event) => onAvatarMaybeChanged(CHARACTER, event?.detail?.character?.avatar));
@@ -221,7 +236,7 @@ function registerEvents() {
 }
 
 jQuery(() => {
-    document.getElementById("extensions_settings2")?.append(createSettingsPanel(store, () => styleSheets.schedule()));
+    document.getElementById("extensions_settings2")?.append(createSettingsPanel(store));
     addEntryButtons(openEditor, notify);
     keepAnimationsAligned(styleSheets);
     try {

@@ -122,6 +122,10 @@ test("core settings are repaired", () => {
     assert.equal(sanitizeCore({ animation: { fps: 1000, customFps: true } }).animation.fps, 240);
     assert.equal(sanitizeCore({ readability: { minContrast: "x" } }).readability.minContrast, 4.5);
     assert.equal(sanitizeCore(null).enabled, true);
+    // Privacy: nothing is loaded from Google unless the user turned it on.
+    assert.equal(sanitizeCore(null).fonts.google, false);
+    assert.equal(sanitizeCore({ fonts: { google: "yes" } }).fonts.google, false);
+    assert.equal(sanitizeCore({ fonts: { google: true } }).fonts.google, true);
 });
 
 test("saved settings load back", () => {

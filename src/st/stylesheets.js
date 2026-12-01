@@ -1,4 +1,5 @@
 import { buildCharacterCss, buildSharedCss } from "../style/css.js";
+import { buildFontCss } from "../fonts/font-css.js";
 import { resolveColors } from "../style/resolve.js";
 import { getAllPersonas, getCharacterBeingEdited, getCurrentChatCharacters } from "./events.js";
 import { getAvatarPalette } from "./palettes.js";
@@ -13,6 +14,7 @@ import { getThemeChatBackgroundRgb } from "./theme.js";
 /** Keeps the page's per-character styles up to date. */
 export class StyleSheets {
     #store;
+    #fontLoader;
     /** @type {Map<string, { element: HTMLStyleElement, version: number, animated: boolean, getCharacters: () => (STCharacter?)[] }>} */
     #sheets = new Map();
     /** @type {Map<string, ReturnType<typeof setTimeout>>} */
@@ -21,9 +23,13 @@ export class StyleSheets {
     /** Shown in the editor, so its preview is styled even if it isn't in the chat. @type {STCharacter?} */
     editedCharacter = null;
 
-    /** @param {SettingsStore} store */
-    constructor(store) {
+    /**
+     * @param {SettingsStore} store
+     * @param {import("./font-loader.js").FontLoader} fontLoader
+     */
+    constructor(store, fontLoader) {
         this.#store = store;
+        this.#fontLoader = fontLoader;
         this.#addSheet(CharacterType.CHARACTER, "xdc-chars_style_sheet", () => [
             ...getCurrentChatCharacters(), getCharacterBeingEdited(),
             ...(this.editedCharacter?.type === CharacterType.CHARACTER ? [this.editedCharacter] : []),
@@ -74,6 +80,7 @@ export class StyleSheets {
         }
         // Updates are async; a slow, older update must not overwrite a newer one.
         const version = ++sheet.version;
+        this.#fontLoader.removeDisallowed();
         const css = this.#store.core.enabled ? await this.#build(sheet.getCharacters()) : "";
         if (version === sheet.version) {
             sheet.element.textContent = css;
@@ -114,8 +121,16 @@ export class StyleSheets {
     async #buildCharacter(stChar) {
         try {
             const style = this.#store.getStyle(stChar);
+            const escapedUid = CSS.escape(stChar.uid);
+            this.#fontLoader.ensure(style.font).catch(error => console.warn("[XDC] Couldn't load a font.", error));
+            const fontCss = buildFontCss(escapedUid, style.font);
+
             const colors = await this.resolveColors(stChar);
-            return colors && buildCharacterCss({ escapedUid: CSS.escape(stChar.uid), style, colors, fps: this.#store.core.animation.fps });
+            if (!colors) {
+                return { css: fontCss, variables: new Map() };
+            }
+            const { css, variables } = buildCharacterCss({ escapedUid, style, colors, fps: this.#store.core.animation.fps });
+            return { css: css + fontCss, variables };
         }
         catch (error) {
             // One failing character shouldn't break everyone's styles.

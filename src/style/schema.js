@@ -1,7 +1,8 @@
 import {
-    ColorSource, DEFAULT_BUBBLE_HEX, DEFAULT_COLOR_HEX, DEFAULT_GRADIENT_END_HEX, GradientSource, GradientType,
+    ColorSource, DEFAULT_BUBBLE_HEX, DEFAULT_COLOR_HEX, DEFAULT_GRADIENT_END_HEX, FontSource, GradientSource, GradientType,
     MAX_GRADIENT_COLORS, MIN_GRADIENT_COLORS,
 } from "./constants.js";
+import { guessFallback } from "../fonts/fallbacks.js";
 import { ANIMATIONS, BUBBLE_ANIMATIONS, BUBBLE_EFFECTS, createLayer, EFFECTS, sanitizeLayers } from "./layers.js";
 import { clamp, DIALOGUE_COLOR_STOP, evenlySpacedStops, normalizeHex, sanitizeStops } from "./stops.js";
 
@@ -59,6 +60,26 @@ export function createDefaultStyle() {
         effects: [],
         /** How bubbles look if they're separate. Otherwise they follow the text, with their own lightness. */
         bubble: createDefaultBubble(),
+        font: createDefaultFont(),
+    };
+}
+
+/** @typedef {ReturnType<typeof createDefaultFont>} FontStyle */
+export function createDefaultFont() {
+    return {
+        /** @type {string} One of {@link FontSource}. */
+        source: FontSource.NONE,
+        family: "",
+        /** The Google font used where an installed font is missing. */
+        fallback: "",
+        /** In %, as fonts differ a lot in how large they look. */
+        size: 100,
+        targets: {
+            dialogue: true,
+            names: false,
+            /** All other text of a message. */
+            other: false,
+        },
     };
 }
 
@@ -167,6 +188,39 @@ function sanitizeBubble(raw) {
 }
 
 /**
+ * @param {any} value
+ * @returns {string} Empty if it isn't a font name. Names end up in CSS, so anything that could end a string isn't one.
+ */
+export function toFontFamily(value) {
+    const family = typeof value === "string" ? value.trim() : "";
+    return /^[\p{L}\p{N}][\p{L}\p{N}\p{M} ._+&-]{0,79}$/u.test(family) ? family : "";
+}
+
+/**
+ * @param {any} raw
+ * @returns {FontStyle}
+ */
+function sanitizeFont(raw) {
+    const defaults = createDefaultFont();
+    const font = asObject(raw);
+    const targets = asObject(font.targets);
+    const source = toOption(font.source, FontSource, defaults.source);
+    const family = toFontFamily(font.family);
+    return {
+        source,
+        family,
+        // Installed fonts always have a fallback.
+        fallback: toFontFamily(font.fallback) || (source === FontSource.LOCAL ? guessFallback(family) : ""),
+        size: toNumber(font.size, 50, 200, defaults.size),
+        targets: {
+            dialogue: toBoolean(targets.dialogue, defaults.targets.dialogue),
+            names: toBoolean(targets.names, defaults.targets.names),
+            other: toBoolean(targets.other, defaults.targets.other),
+        },
+    };
+}
+
+/**
  * Returns a complete, valid style. Anything missing or invalid becomes the default; unknown keys are dropped.
  *
  * @param {any} raw
@@ -201,6 +255,7 @@ export function sanitizeStyle(raw) {
         animations: sanitizeLayers(ANIMATIONS, animations),
         effects: sanitizeLayers(EFFECTS, effects),
         bubble: sanitizeBubble(style.bubble),
+        font: sanitizeFont(style.font),
     };
 }
 

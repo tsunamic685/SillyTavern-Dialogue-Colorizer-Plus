@@ -1,4 +1,5 @@
 import { BUBBLE_DURATION_FACTOR } from "./constants.js";
+import { BUBBLE_SELECTOR, MES_SELECTOR, MES_TEXT_SELECTOR, NAME_SELECTOR } from "./selectors.js";
 import { DIALOGUE_COLOR_STOP, toCssGradient } from "./stops.js";
 import { BUBBLE_ANIMATIONS, enabledLayers } from "./layers.js";
 
@@ -7,15 +8,6 @@ import { BUBBLE_ANIMATIONS, enabledLayers } from "./layers.js";
  * @typedef {import("./resolve.js").ResolvedColors} ResolvedColors
  * @typedef {import("./layers.js").Layer} Layer
  */
-
-/**
- * Message elements, plus the preview elements so previews use the exact same styles.
- * Previews use their own classes because SillyTavern queries `.mes` elements globally.
- */
-const MES_SELECTOR = ":is(.mes, .xdc-preview-mes)";
-const MES_TEXT_SELECTOR = ":is(.mes_text, .xdc-preview-text)";
-const NAME_SELECTOR = ":is(.name_text, .xdc-preview-name)";
-const BUBBLE_SELECTOR = ":is(.bubblechat .mes, .xdc-preview-mes.xdc-preview-bubble)";
 
 /** Longest list of values to generate for one timing function. */
 const MAX_TIMING_STEPS = 1200;
@@ -258,6 +250,9 @@ export function buildCharacterCss({ escapedUid, style, colors, fps }) {
                     -webkit-background-clip: text;
                     background-clip: text;
                     -webkit-text-fill-color: transparent;
+                    /* Slanted letters lean out of the box that's painted, so make it wider without moving the text. */
+                    padding-inline: 0.25em;
+                    margin-inline: -0.25em;
                     /* Shadows are drawn above the clipped background and would muddy the gradient. */
                     text-shadow: none;
                 }
@@ -278,7 +273,7 @@ export function buildCharacterCss({ escapedUid, style, colors, fps }) {
             // Each animation has its own variable, so they can be combined instead of replacing each other.
             const animatedFilters = [
                 ...filters,
-                ...(has("pulse") ? ["drop-shadow(0 0 calc(var(--xdc-pulse) * 0.35em) var(--xdc-pulse-color))", "brightness(calc(1 + var(--xdc-pulse) * 0.25))"] : []),
+                ...(has("pulse") ? ["drop-shadow(0 0 calc(var(--xdc-pulse) * 0.35em) color-mix(in srgb, var(--character-color) calc(var(--xdc-pulse) * 100%), transparent))", "brightness(calc(1 + var(--xdc-pulse) * 0.25))"] : []),
                 ...(has("hue") ? ["hue-rotate(var(--xdc-hue))"] : []),
             ];
             const flicker = animations.find(layer => layer.type === "flicker");

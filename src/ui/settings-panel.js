@@ -10,17 +10,16 @@ const FPS_NOTES = /** @type {Record<number, string>} */ ({ 0: "Unlimited (highes
  * changed in the editor.
  *
  * @param {import("../settings/store.js").SettingsStore} store
- * @param {() => void} onChanged Called after a setting that affects styles was changed.
  */
-export function createSettingsPanel(store, onChanged) {
+export function createSettingsPanel(store) {
     const { core } = store;
     /** @type {(() => void)[]} */
     const updates = [];
     const changed = () => {
         store.saveCore();
-        updates.forEach(update => update());
-        onChanged();
     };
+    // The editor can change settings too.
+    store.onCoreChanged(() => updates.forEach(update => update()));
     /**
      * @template {HTMLElement} T
      * @param {T} element
@@ -57,6 +56,12 @@ export function createSettingsPanel(store, onChanged) {
             changed();
         },
     });
+
+    const googleFonts = createCheckbox({
+        label: "Load Google Fonts", title: "Without it, characters with a Google font use your theme's font.",
+        get: () => core.fonts.google, set: (v) => { core.fonts.google = v; changed(); },
+    });
+    updates.push(googleFonts.sync);
 
     // AI prompt
     const promptId = uniqueId();
@@ -98,6 +103,10 @@ export function createSettingsPanel(store, onChanged) {
                 min: 1.5, max: 10, step: 0.5, format: v => `${v.toFixed(1)}:1`,
                 get: () => core.readability.minContrast, set: (v) => { core.readability.minContrast = v; changed(); },
             }).element, () => core.readability.enabled)),
+        h("div", { class: "dc-group" },
+            h("h4", {}, "Fonts"),
+            googleFonts.element,
+            h("small", { class: "dc-hint" }, "Off by default: when it's on, Google can see your IP address. Only fonts that are used, or previewed while choosing one, are loaded.")),
         h("details", { class: "dc-group" },
             h("summary", {}, h("h4", {}, "AI suggestions"), aiStatus),
             h("div", { class: "dc-group-body" },

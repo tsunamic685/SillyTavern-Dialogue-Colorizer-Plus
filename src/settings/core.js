@@ -25,6 +25,13 @@ export function createDefaultCore() {
             /** Minimum WCAG contrast ratio (4.5 = WCAG AA for normal text). */
             minContrast: 4.5,
         },
+        fonts: {
+            /**
+             * Load fonts from Google, which can then see the user's IP address. Off unless the user turns it on.
+             * Without it, characters with a Google font use the theme's font.
+             */
+            google: false,
+        },
         ai: {
             /** Custom prompt template; empty means the default prompt. */
             prompt: "",
@@ -45,7 +52,7 @@ export function normalizeCustomFps(fps) {
  */
 export function sanitizeCore(raw) {
     const defaults = createDefaultCore();
-    const { animation, readability, ai } = raw ?? {};
+    const { animation, readability, fonts, ai } = raw ?? {};
     const customFps = animation?.customFps === true;
     const fps = Number(animation?.fps ?? defaults.animation.fps);
     return {
@@ -57,6 +64,9 @@ export function sanitizeCore(raw) {
         readability: {
             enabled: readability?.enabled === true,
             minContrast: toNumber(readability?.minContrast, 1, 21, defaults.readability.minContrast),
+        },
+        fonts: {
+            google: typeof fonts?.google === "boolean" ? fonts.google : defaults.fonts.google,
         },
         ai: {
             prompt: typeof ai?.prompt === "string" ? ai.prompt : defaults.ai.prompt,

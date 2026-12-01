@@ -18,6 +18,8 @@ export class SettingsStore {
     #save;
     /** @type {Set<(change: StyleChange) => void>} */
     #listeners = new Set();
+    /** @type {Set<() => void>} */
+    #coreListeners = new Set();
 
     /** How many styles were copied from version 1 by this instance. */
     migratedCount = 0;
@@ -57,6 +59,15 @@ export class SettingsStore {
     /** Call after changing {@link core}. */
     saveCore() {
         this.#save();
+        for (const listener of [...this.#coreListeners]) {
+            listener();
+        }
+    }
+
+    /** @param {() => void} listener */
+    onCoreChanged(listener) {
+        this.#coreListeners.add(listener);
+        return () => this.#coreListeners.delete(listener);
     }
 
     /**
