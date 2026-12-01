@@ -1134,15 +1134,16 @@ class StyleEditor {
             if (!controller.signal.aborted && !this.#closed) {
                 this.#ai.add({ ...proposal, request, base: before }, before);
                 this.#showVersion();
-                this.#keepAiResult(proposal.style, request, prepared);
+                this.#keepAiResult(proposal, request, prepared);
             }
         }
         catch (error) {
             // Stopping can show up as any kind of error.
             if (!controller.signal.aborted) {
                 console.error("[XDC] The AI request failed.", error);
-                const image = hasImage ? " It was asked with an image, which the model may not support." : "";
-                notify(`The AI couldn't change the style: ${error?.cause?.message ?? error?.message ?? error}${image}`, "error");
+                const reason = String(error?.cause?.message ?? error?.message ?? error);
+                const image = `${/[.!?]$/.test(reason) ? "" : "."} It was asked with an image, which the model may not support.`;
+                notify(`The AI couldn't change the style: ${reason}${hasImage ? image : ""}`, "error");
             }
         }
         finally {
@@ -1178,13 +1179,13 @@ class StyleEditor {
     /**
      * The AI's versions would be lost when the editor closes.
      *
-     * @param {CharacterStyle} style
+     * @param {import("../ai/parse.js").StyleProposal} proposal
      * @param {string} request
      * @param {import("../ai/request.js").PreparedRequest} prepared
      */
-    async #keepAiResult(style, request, prepared) {
+    async #keepAiResult({ style, name }, request, prepared) {
         try {
-            await this.#services.revisions.addAutomatic(this.#stChar, style, { cause: "result", request, model: describeModel(prepared) });
+            await this.#services.revisions.addAutomatic(this.#stChar, style, { cause: "result", name, request, model: describeModel(prepared) });
             this.#revisionList.reload();
         }
         catch (error) {
@@ -1239,6 +1240,7 @@ class StyleEditor {
                 h("b", {}, index === 0 ? "Before the AI" : `Version ${index} of ${versions.length - 1}`),
                 step(1, "fa-chevron-right", "Later version"),
                 h("span", { class: "dc-hint" }, isPending ? "not saved" : "saved")),
+            ...(current.name ? [h("b", {}, current.name)] : []),
             ...(current.request ? [this.#hint(h("b", {}, "Request: "), current.request)] : []),
             ...(current.reason ? [h("div", {}, current.reason)] : []),
             ...(current.adjusted.length > 0 ? [this.#hint(`Made readable on the background: ${current.adjusted.join(", ")}.`)] : []),

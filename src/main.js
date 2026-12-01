@@ -190,14 +190,14 @@ const slashCommandApi = {
             settings.model = found.id;
         }
         const prepared = await prepareAiRequest(stChar, { style: store.getStyle(stChar), request }, settings);
-        const { style, reason, ignored, adjusted, unreadable } = await sendRequest(prepared);
+        const { style, name, reason, ignored, adjusted, unreadable } = await sendRequest(prepared);
         if (apply) {
             // Throws if it can't be saved, so nothing is lost.
             await revisions.addAutomatic(stChar, store.getStyle(stChar), { cause: "ai" });
-            await revisions.addAutomatic(stChar, style, { cause: "result", request, model: describeModel(prepared) });
+            await revisions.addAutomatic(stChar, style, { cause: "result", name, request, model: describeModel(prepared) });
             store.setStyle(stChar, style);
         }
-        return { reason, ignored, adjusted, unreadable, style };
+        return { name, reason, ignored, adjusted, unreadable, style };
     },
 };
 

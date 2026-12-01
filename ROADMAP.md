@@ -33,7 +33,7 @@ In order of complexity.
 5. [x] **Revisions** of styles (and CSS later), saved by hand and automatically, then **vision**
     - [x] Revisions of styles
     - [x] Vision
-    - [ ] Test vision with a real model that can see images
+    - [x] Test vision with real models (GLM 5.3 Flash and Gemini 4 Neon, over OpenRouter)
 6. [ ] **Themes:** let an AI make whole SillyTavern themes
     - [ ] Saved only when the user does so: as a character or group theme, or as a global theme, which is a normal SillyTavern theme
     - [ ] Opening a chat applies its theme, or goes back to the global one. SillyTavern's own settings aren't changed.
@@ -55,6 +55,8 @@ Done in between the increments above, or not scheduled yet.
 - [ ] **Shimmering stars:** an effect with individual shimmering stars
 
 - [x] **Effects:** more customization, like the color of the shimmer
+- [x] **Names:** the AI names its styles, so revisions can be told apart
+- [x] **Scrolling:** animated gradient text jumped by a pixel in Firefox
 - [x] **Reference:** a button that shows the avatar of the character or persona, e.g. to pick colors from it
 - [x] **Vision:** if the model can see images, optionally send it an image of the text, to revise it; or an image of e.g. handwriting, to recreate it as closely as possible
 - [ ] **Console:** view and edit the raw code of effects, and paste existing ones. Only styles, never scripts, and nothing that loads from other sites, as pasted code may come from others.

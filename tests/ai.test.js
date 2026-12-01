@@ -433,3 +433,15 @@ test("images are only changed where it's necessary", () => {
     assert.deepEqual(checkImage(large, "openai"), { scale: false, convert: false });
     assert.deepEqual(checkImage(large, "openrouter"), { scale: true, convert: false });
 });
+
+test("the AI names its styles", () => {
+    const name = (value) => parse({ color: "#ff0000", name: value }).name;
+    assert.equal(name("Frozen Ink"), "Frozen Ink");
+    assert.equal(name("  \"Frozen\n Ink.\" "), "Frozen Ink");
+    assert.equal(name("x".repeat(100)).length, 60);
+    assert.deepEqual([name(undefined), name(5), name({ a: 1 }), name("Morning Light")], ["", "", "", ""]);
+    // A name alone isn't a style.
+    assert.throws(() => parse({ name: "Nothing" }));
+    assert.ok(buildPrompt(promptOptions({ level: "frontier" })).prompt.includes("\"name\""));
+    assert.ok(buildJsonSchema(ALL, fonts).required.includes("name"));
+});

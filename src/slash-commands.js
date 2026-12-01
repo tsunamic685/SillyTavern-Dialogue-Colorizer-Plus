@@ -211,7 +211,7 @@ export function registerSlashCommands(api) {
                 isRequired: false,
             }),
         ],
-        returns: "JSON: {\"reason\": \"...\", \"ignored\": [...], \"adjusted\": [...], \"unreadable\": [...], \"style\": {...}}.",
+        returns: "JSON: {\"name\": \"...\", \"reason\": \"...\", \"ignored\": [...], \"adjusted\": [...], \"unreadable\": [...], \"style\": {...}}.",
         callback: safe(async (args, value) => {
             const stChar = api.resolveTarget(args.for);
             const { parts, strength, model } = args;

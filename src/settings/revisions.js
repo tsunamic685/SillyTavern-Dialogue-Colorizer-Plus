@@ -155,7 +155,7 @@ export class RevisionStore {
      *
      * @param {CharacterRef} character
      * @param {CharacterStyle} style
-     * @param {{ cause: string, request?: string, model?: string }} details
+     * @param {{ cause: string, name?: string, request?: string, model?: string }} details
      */
     async addAutomatic(character, style, details) {
         if (!this.isAutomatic || isDefaultStyle(style)) {

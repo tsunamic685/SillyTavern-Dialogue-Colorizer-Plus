@@ -6,6 +6,7 @@ import { stylesEqual } from "../style/schema.js";
  * @typedef {object} StyleVersion
  * @property {CharacterStyle} style
  * @property {string} request What was asked for; empty for the style before the AI.
+ * @property {string} name
  * @property {string} reason
  * @property {string[]} ignored
  * @property {string[]} adjusted
@@ -56,7 +57,7 @@ export class AiSession {
         }
         this.revision = null;
         if (this.versions.length === 0) {
-            this.versions.push({ style: structuredClone(before), request: "", reason: "", ignored: [], adjusted: [], unreadable: [], sent: [] });
+            this.versions.push({ style: structuredClone(before), request: "", name: "", reason: "", ignored: [], adjusted: [], unreadable: [], sent: [] });
             this.index = 0;
         }
         this.versions.length = this.index + 1;

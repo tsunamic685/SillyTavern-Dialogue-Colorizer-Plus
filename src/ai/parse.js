@@ -5,6 +5,7 @@ import { ANIMATIONS, BUBBLE_ANIMATIONS, BUBBLE_EFFECTS, createLayer, EFFECTS } f
 import { createSeparateBubble } from "../style/resolve.js";
 import { sanitizeStyle, stylesEqual, toFontFamily } from "../style/schema.js";
 import { DIALOGUE_COLOR_STOP, evenlyBandedStops, evenlySpacedStops, normalizeHex } from "../style/stops.js";
+import { EXAMPLE_NAME } from "./format.js";
 import { extractJson, isUnfinishedThinking } from "./json.js";
 import { takeParts } from "./parts.js";
 
@@ -14,6 +15,7 @@ import { takeParts } from "./parts.js";
  *
  * @typedef {object} StyleProposal
  * @property {CharacterStyle} style
+ * @property {string} name What the AI calls the style (may be empty).
  * @property {string} reason The AI's explanation (may be empty).
  * @property {string[]} ignored What couldn't be used, for the user.
  * @property {string[]} unreadable Colors that are hard to read and weren't changed.
@@ -271,8 +273,20 @@ export function parseStyleReply(reply, { base, parts, findFont, on = null, corre
     }
     const changed = on ? makeReadable(correct ? result : structuredClone(result), base, on) : [];
     return {
-        style: result, adjusted: correct ? changed : [], unreadable: correct ? [] : changed.map(change => change.split(" ")[0]), reason: typeof raw.reason === "string" ? raw.reason.trim().slice(0, 400) : "", ignored: [...new Set(reader.ignored)],
+        style: result, adjusted: correct ? changed : [], unreadable: correct ? [] : changed.map(change => change.split(" ")[0]), name: toName(raw.name), reason: typeof raw.reason === "string" ? raw.reason.trim().slice(0, 400) : "", ignored: [...new Set(reader.ignored)],
     };
+}
+
+/**
+ * @param {any} value
+ * @returns {string} One short line; empty if it isn't a name.
+ */
+function toName(value) {
+    const name = typeof value === "string" ? value.replace(/\s+/g, " ").trim().replace(/^["'“”]+|["'“”.]+$/g, "") : "";
+    if (name === EXAMPLE_NAME) {
+        return "";
+    }
+    return name.length > 60 ? `${name.slice(0, 59)}…` : name;
 }
 
 /**

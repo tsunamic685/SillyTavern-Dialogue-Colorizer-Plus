@@ -108,7 +108,7 @@ const describeGradient = (flag, simple) => simple
  */
 export function getFormatTexts(simple) {
     return {
-        intro: `Reply with only one JSON object. Include only what you change; a list replaces the whole list. ${COLOR_NOTE} Keys:\n"reason": one short sentence.`,
+        intro: `Reply with only one JSON object. Include only what you change; a list replaces the whole list. ${COLOR_NOTE} Keys:\n"name": a name for the style, 1-4 words.\n"reason": one short sentence.`,
         colors: simple
             ? "\"color\": {\"source\": \"custom\", \"custom\": \"#RRGGBB\"}, the color of spoken lines.\n\"targets\": {\"dialogue\": true|false, \"names\": true|false, \"narration\": true|false}, what gets it."
             : "\"color\": {\"source\": \"custom\"|\"avatar\"|\"none\", \"custom\"}, the color of spoken lines.\n\"targets\": {\"dialogue\", \"names\", \"narration\"}: true|false, what gets it.\n\"narrationStrength\": 0..100, the tint of narration.",
@@ -133,6 +133,9 @@ export function describeFonts({ local, google }) {
     ].join("; ");
 }
 
+/** Small models copy examples. */
+export const EXAMPLE_NAME = "Morning Light";
+
 /**
  * An example of a reply, for the parts that can be changed.
  *
@@ -141,6 +144,7 @@ export function describeFonts({ local, google }) {
  */
 export function createExample(parts, color) {
     return JSON.stringify({
+        name: EXAMPLE_NAME,
         reason: "Warm and gentle.",
         ...(parts.includes("colors") ? { color: { source: "custom", custom: color } } : {}),
         ...(parts.includes("gradient") ? { gradient: { text: true, stops: [DIALOGUE_COLOR_STOP, color] } } : {}),
@@ -189,6 +193,7 @@ export function buildJsonSchema(parts, fonts, simple = false) {
     const fontSources = ["none", ...(fonts.local.length > 0 ? ["local"] : []), ...(fonts.google.length > 0 ? ["google"] : [])];
 
     return object({
+        name: string,
         reason: string,
         ...(parts.includes("colors") ? { color, targets: flags(["dialogue", "names", "narration"]), ...(simple ? {} : { narrationStrength: number }) } : {}),
         ...(parts.includes("font") ? { font: object({ source: choice(fontSources), family: string, size: number, targets: flags(["dialogue", "names", "other"]) }) } : {}),

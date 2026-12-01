@@ -155,8 +155,9 @@ export function createRevisionList({ stChar, revisions, getStyle, getSaved, getB
         const nameInput = h("input", { type: "text", class: "text_pole", id: uniqueId(), maxLength: 80, value: revision.name, placeholder: REVISION_CAUSES[revision.cause] ?? "Optional" });
         const noteInput = h("input", { type: "text", class: "text_pole", id: uniqueId(), maxLength: 2000, value: revision.note });
         const save = async () => {
-            // A name means it's wanted.
-            const changes = { name: nameInput.value, note: noteInput.value, kept: revision.kept || nameInput.value.trim() !== "" };
+            // A name given by the user means it's wanted.
+            const name = nameInput.value.trim();
+            const changes = { name, note: noteInput.value, kept: revision.kept || (name !== "" && name !== revision.name) };
             if (await attempt(() => revisions.edit(source, revision.id, changes), "The revision couldn't be changed.")) {
                 editing = null;
                 await load();
@@ -195,7 +196,7 @@ export function createRevisionList({ stChar, revisions, getStyle, getSaved, getB
 
     /** @param {Revision} revision */
     function createItem(revision) {
-        const { id, time, kept, request, model } = revision;
+        const { id, time, kept, cause, request, model } = revision;
         const label = getRevisionLabel(revision);
         if (deleted.has(id)) {
             return h("div", { class: "dc-revision dc-revision-deleted" },
@@ -242,7 +243,7 @@ export function createRevisionList({ stChar, revisions, getStyle, getSaved, getB
             h("div", { class: "dc-ai-versions" },
                 h("b", {}, label),
                 ...(isCurrent ? [h("span", { class: "dc-badge" }, "Current")] : []),
-                h("span", { class: "dc-hint" }, `${formatTime(time)} · ${kept ? "kept" : "automatic"}`)),
+                h("span", { class: "dc-hint" }, [formatTime(time), ...(revision.name && cause ? [REVISION_CAUSES[cause]] : []), kept ? "kept" : "automatic"].join(" · "))),
             ...(request ? [h("small", { class: "dc-hint" }, h("b", {}, "Request: "), request)] : []),
             ...(model ? [h("small", { class: "dc-hint" }, h("b", {}, "Model: "), model)] : []),
             ...(revision.note ? [h("div", {}, revision.note)] : []),

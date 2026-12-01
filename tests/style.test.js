@@ -362,3 +362,14 @@ test("readability considers the character's own bubbles", async () => {
     assert.ok(await contrastOnWhite(true) >= 4.5);
     assert.ok(await contrastOnWhite(false) < 4.5);
 });
+
+test("only clipped text is kept from jumping while scrolling", async () => {
+    const css = async (change) => (await build(change)).css;
+    const shimmer = (style) => style.animations = [createLayer(ANIMATIONS, "shimmer")];
+    assert.ok(!(await css()).includes("translate(0)"));
+    assert.ok(!(await css(style => style.animations = [createLayer(ANIMATIONS, "pulse")])).includes("translate(0)"));
+    const rule = async (change) => (await css(change)).match(/([^{}]*)\{ transform: translate\(0\); \}/)?.[1] ?? "";
+    assert.ok((await rule(shimmer)).includes("mes_text") && !(await rule(shimmer)).includes("name_text"));
+    assert.ok((await rule(style => { shimmer(style); style.targets.names = true; })).includes("name_text"));
+    assert.ok(!(await rule(style => { shimmer(style); style.targets = { ...style.targets, names: true, dialogue: false }; })).includes("mes_text"));
+});

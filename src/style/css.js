@@ -294,6 +294,11 @@ export function buildCharacterCss({ escapedUid, style, colors, fps }) {
                 @supports not (-moz-appearance: none) {
                     ${textSelectors.map(selector => `${selector} .text_segment`).join(",\n")} { animation: none; }
                 }
+                /* Firefox rounds the position of clipped text to pixels separately from other text, so it jumps up and
+                   down by one while scrolling. With a transform, all text in there is rounded together. */
+                @supports (-moz-appearance: none) {
+                    ${[...(targets.dialogue ? [`${mes} ${MES_TEXT_SELECTOR}`] : []), ...(targets.names ? [`${mes} ${NAME_SELECTOR}`] : [])].join(",\n")} { transform: translate(0); }
+                }
             `;
         }
 
