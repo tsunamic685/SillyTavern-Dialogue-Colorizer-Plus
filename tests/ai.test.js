@@ -1,11 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ExColor } from "../src/lib/ExColor.js";
-import { describeFormat, toAiFormat } from "../src/ai/format.js";
+import { buildJsonSchema, createExample, describeFonts, getFormatTexts, toAiFormat } from "../src/ai/format.js";
 import { extractJson } from "../src/ai/json.js";
 import { parseStyleReply, toHex, UnusableReplyError } from "../src/ai/parse.js";
 import { AI_PARTS, AI_STRENGTHS, takeParts } from "../src/ai/parts.js";
-import { buildStylePrompt, DEFAULT_REQUEST, DEFAULT_STYLE_PROMPT } from "../src/ai/prompt.js";
+import { buildPrompt, fillMacros } from "../src/ai/prompt.js";
+import { CONCERNS } from "../src/ai/concerns.js";
+import { correctsColors, MODEL_LEVELS } from "../src/ai/levels.js";
+import { getText, MACROS, setText, TEXTS } from "../src/ai/texts.js";
+import { createDefaultAi, getModelSettings, sanitizeAi } from "../src/settings/ai.js";
 import { ANIMATIONS, BUBBLE_ANIMATIONS, BUBBLE_EFFECTS, createLayer, EFFECTS } from "../src/style/layers.js";
 import { createDefaultStyle, sanitizeStyle } from "../src/style/schema.js";
 import { sanitizeCore } from "../src/settings/core.js";
@@ -59,34 +63,171 @@ test("a style survives being sent to the AI and back", () => {
     // Whether animations also move bubbles that aren't separate isn't part of the format.
     expected.animations.forEach(layer => { if ("bubbles" in layer) { layer.bubbles = false; } });
     expected.gradient.bubbles = false;
+    // What isn't in use isn't sent: options of automatic colors with custom ones, and the other way around.
+    const { count, hueShift } = style.gradient;
+    Object.assign(expected.gradient, { count, hueShift });
+    assert.equal(expected.bubble.gradient.source, "hue");
+    expected.bubble.gradient.stops = style.bubble.gradient.stops;
     assert.deepEqual(style, expected);
 });
 
+const promptOptions = (changes = {}) => {
+    const ai = createDefaultAi();
+    return {
+        edited: ai.texts, level: "capable", info: { name: "A", description: "d".repeat(5000), personality: "", scenario: "{{theme}} here" }, sendCard: true,
+        style: createDefaultStyle(), parts: ALL, strength: "auto", ownStrengths: [], concerns: ai.concerns, ownConcerns: [], request: "", theme: "THEME-TEXT",
+        palette: [{ name: "avatar", hex: "#ffcc88" }, { name: "ice blue", hex: "#88ccff" }], fonts, ...changes,
+    };
+};
+
 test("the format describes every option of the editor", () => {
-    const text = describeFormat(ALL, fonts);
-    for (const definitions of [EFFECTS, ANIMATIONS, BUBBLE_EFFECTS, BUBBLE_ANIMATIONS]) {
+    const texts = getFormatTexts(false);
+    for (const [part, definitions] of [["effects", EFFECTS], ["animation", ANIMATIONS], ["bubbles", BUBBLE_EFFECTS], ["bubbles", BUBBLE_ANIMATIONS]]) {
         for (const [type, { params }] of Object.entries(definitions)) {
-            const line = text.split("\n").find(line => line.includes(`{"type": "${type}"`));
+            const line = texts[part].split("\n").find(line => line.trim().startsWith(type));
             assert.ok(line, type);
+            for (const key of Object.keys(params).filter(key => key !== "bubbles")) {
+                assert.ok(line.includes(key), `${type}: ${key}`);
+            }
         }
     }
-    for (const line of Object.entries({ ...EFFECTS, ...ANIMATIONS })) {
-        for (const key of Object.keys(line[1].params).filter(key => key !== "bubbles")) {
-            assert.ok(text.includes(`"${key}":`), key);
-        }
-    }
-    const some = describeFormat(["font"], { local: [], google: [] });
-    assert.ok(!some.includes("\"color\"") && !some.includes("shimmer") && !some.includes("\"google\""));
+    assert.ok(getFormatTexts(true).effects.length < texts.effects.length / 1.5);
+    assert.equal(describeFonts({ local: [], google: [] }), "\"none\" (normal font)");
 });
 
-test("prompts", () => {
-    const options = { info: { name: "A", description: "d".repeat(5000), personality: "", scenario: "{{name}}" }, style: createDefaultStyle(), parts: ["colors"], strength: "auto", request: "", theme: "THEME-TEXT", fonts };
-    const prompt = buildStylePrompt(DEFAULT_STYLE_PROMPT, options);
-    assert.ok(!/\{\{(?!name)/.test(prompt) && prompt.length < 6000);
-    assert.ok(prompt.includes(`Request: ${DEFAULT_REQUEST}\n`) && prompt.includes("THEME-TEXT"));
-    assert.ok(!Object.values(AI_STRENGTHS).some(({ instruction }) => instruction && prompt.includes(instruction)));
-    assert.ok(buildStylePrompt("{{request}}", { ...options, request: "Colder", strength: "subtle" }).startsWith("Colder Make only subtle"));
-    assert.equal(buildStylePrompt("{{unknown}} {{toString}}", options), "{{unknown}} {{toString}}");
+test("every level's prompt is complete, and only has what may be changed", () => {
+    for (const level of Object.keys(MODEL_LEVELS)) {
+        const { system, prompt } = buildPrompt(promptOptions({ level }));
+        assert.ok(system.length > 10 && !system.includes("{{"), level);
+        // The one in the card isn't ours.
+        assert.deepEqual(prompt.match(/\{\{\w+\}\}/g), ["{{theme}}"], level);
+        assert.ok(prompt.includes("THEME-TEXT") && prompt.includes("shimmer") && prompt.includes("Caveat"));
+        const some = buildPrompt(promptOptions({ level, parts: ["font"] })).prompt;
+        assert.ok(!some.includes("shimmer") && !some.includes("\"color\""), level);
+    }
+    const lengths = Object.keys(MODEL_LEVELS).map(level => buildPrompt(promptOptions({ level, info: { name: "A", description: "", personality: "", scenario: "" } })).prompt.length);
+    assert.ok(lengths[0] < lengths[1], "small models get less");
+    assert.ok(lengths[2] < lengths[1], "frontier models get no advice");
+    assert.ok(Math.max(...lengths) < 5000, `prompts are short: ${lengths}`);
+});
+
+test("how much of the card is sent", () => {
+    const length = (changes) => (buildPrompt(promptOptions(changes)).prompt.match(/d{50,}/)?.[0] ?? "").length;
+    assert.deepEqual(["small", "capable", "frontier"].map(level => length({ level })), [1200, 2000, 5000]);
+    assert.equal(length({ sendCard: false }), 0);
+    assert.ok(buildPrompt(promptOptions({ sendCard: false })).prompt.includes("Name: A"));
+    assert.ok(!buildPrompt(promptOptions({ sendCard: false })).prompt.includes("}} here"));
+});
+
+test("strengths and concerns, with the user's own", () => {
+    const ownStrengths = [{ id: "own-a", label: "Mine", text: "ONLY-A-BIT" }];
+    const ownConcerns = [{ id: "own-b", label: "Pink", text: "NO-PINK" }];
+    const prompt = (changes) => buildPrompt(promptOptions({ ownStrengths, ownConcerns, ...changes })).prompt;
+    assert.ok(prompt({}).includes(TEXTS.request.defaults.capable));
+    assert.ok(prompt({ request: "Colder", strength: "subtle" }).includes("Request: Colder Make only subtle"));
+    assert.ok(prompt({ strength: "own-a" }).includes("ONLY-A-BIT"));
+    const { concerns } = createDefaultAi();
+    assert.deepEqual(Object.keys(concerns).filter(key => concerns[key]), ["flashing", "readability"]);
+    assert.ok(prompt({}).includes(CONCERNS.flashing.text) && !prompt({}).includes(CONCERNS.gpu.text) && !prompt({}).includes("NO-PINK"));
+    assert.ok(prompt({ concerns: { gpu: true, "own-b": true } }).includes(`${CONCERNS.gpu.text} NO-PINK`));
+    assert.ok(!prompt({ concerns: {} }).includes(CONCERNS.flashing.text));
+});
+
+test("every text can be edited, for each level", () => {
+    const edited = createDefaultAi().texts;
+    for (const key of Object.keys(TEXTS)) {
+        for (const level of Object.keys(MODEL_LEVELS)) {
+            assert.ok(TEXTS[key].defaults[level], `${key} ${level}`);
+        }
+        setText(edited, "small", key, `EDIT-${key}`);
+        assert.equal(getText(edited, "small", key), `EDIT-${key}`);
+        assert.equal(getText(edited, "capable", key), TEXTS[key].defaults.capable);
+        setText(edited, "small", key, TEXTS[key].defaults.small);
+    }
+    // Defaults aren't stored.
+    assert.deepEqual(edited, createDefaultAi().texts);
+    const texts = { ...createDefaultAi().texts, capable: { main: "{{request}}|{{format}}|{{concerns}}", "format.intro": "INTRO {{fonts}}", "format.colors": "", "strength.bold": "WILD", "concern.flashing": "CALM" } };
+    const { prompt } = buildPrompt(promptOptions({ edited: texts, parts: ["colors"], strength: "bold", request: "x" }));
+    assert.equal(prompt, `x WILD|INTRO ${describeFonts(fonts)}|CALM ${CONCERNS.readability.text}`);
+    // Leaving out the format is up to the user.
+    assert.equal(buildPrompt(promptOptions({ edited: { ...texts, capable: { main: "Hi {{unknown}}" } } })).prompt, "Hi {{unknown}}");
+    for (const name of [...JSON.stringify(TEXTS).matchAll(/\{\{(\w+)\}\}/g)].map(match => match[1])) {
+        assert.ok(Object.hasOwn(MACROS, name), name);
+    }
+    assert.equal(fillMacros("{{toString}} {{A}}", name => ({ a: "1" })[name === "tostring" ? "" : name]), "{{toString}} 1");
+});
+
+test("examples and replies of small models are understood", () => {
+    for (const parts of [...ALL.map(part => [part]), ALL]) {
+        try {
+            parse(createExample(parts, "#ffcc88"), parts);
+            assert.ok(buildPrompt(promptOptions({ level: "small", parts })).prompt.includes("ice blue #88ccff"));
+        }
+        catch (error) {
+            assert.deepEqual(parts, ["font"]);
+        }
+    }
+    const { style } = parse({ bubbles: { show: true, color: { source: "custom", custom: "#203040" } } });
+    assert.deepEqual([style.bubble.separate, style.bubble.color.custom], [true, "#203040"]);
+});
+
+/** Any value that fits a schema. */
+const sample = (schema, pick = 0) => {
+    if (schema.anyOf) {
+        return sample(schema.anyOf[pick % schema.anyOf.length], pick);
+    }
+    if (schema.enum) {
+        return schema.enum[pick % schema.enum.length];
+    }
+    switch (schema.type) {
+        case "object":
+            return Object.fromEntries(Object.entries(schema.properties).map(([key, child]) => [key, sample(child, pick)]));
+        case "array":
+            return schema.items.anyOf ? schema.items.anyOf.map((_, i) => sample(schema.items, i)) : [sample(schema.items, pick), sample(schema.items, pick)];
+        case "string":
+            return "#88ccff";
+        default:
+            return schema.type === "number" ? 20 : true;
+    }
+};
+
+test("whatever fits the schema is understood", () => {
+    for (const simple of [false, true]) {
+        for (const parts of [...ALL.map(part => [part]), ALL]) {
+            const schema = buildJsonSchema(parts, fonts, simple);
+            const value = { ...sample(schema), reason: "x" };
+            if (value.font) {
+                value.font = { ...value.font, source: "google", family: "Caveat" };
+            }
+            const { style, ignored } = parse(value, parts);
+            assert.deepEqual(ignored, [], parts.join());
+            if (parts.includes("effects")) {
+                assert.equal(style.effects.length, simple ? 4 : Object.keys(EFFECTS).length);
+            }
+            if (parts.includes("colors")) {
+                assert.equal(style.color.custom, "#88ccff");
+            }
+        }
+    }
+    assert.deepEqual(buildJsonSchema(["font"], { local: [], google: [] }).properties.font.properties.source.enum, ["none"]);
+});
+
+test("nothing in the schema is optional, and it has no ranges", () => {
+    // Gemini left out the color itself while it was optional, and rejected larger schemas with ranges.
+    const walk = (node) => {
+        if (node.type === "object") {
+            assert.deepEqual(node.required, Object.keys(node.properties));
+            assert.equal(node.additionalProperties, false);
+            Object.values(node.properties).forEach(walk);
+        }
+        for (const key of ["minimum", "maximum", "maxItems"]) {
+            assert.ok(!(key in node), key);
+        }
+        [...(node.anyOf ?? []), ...(node.items ? [node.items] : [])].forEach(walk);
+    };
+    walk(buildJsonSchema(ALL, fonts));
+    walk(buildJsonSchema(ALL, fonts, true));
+    assert.ok(JSON.stringify(buildJsonSchema(ALL, fonts, true)).length < JSON.stringify(buildJsonSchema(ALL, fonts)).length / 2);
 });
 
 test("JSON is found in all kinds of replies", () => {
@@ -158,6 +299,8 @@ test("fonts are only used if they're available", () => {
     const { style, ignored } = parse({ color: "#fff", font: { source: "google", family: "Papyrus" } });
     assert.equal(style.font.source, "none");
     assert.match(ignored[0], /Papyrus/);
+    // Its size isn't kept without it.
+    assert.equal(parse({ color: "#fff", font: { source: "google", family: "Papyrus", size: 140 } }).style.font.size, 100);
     assert.equal(parse({ font: { source: "none" } }, ALL, everything()).style.font.source, "none");
     assert.equal(parse({ font: { family: "Caveat", size: 1.2 } }).style.font.size, 120);
     assert.throws(() => parse({ font: { family: "x\"; } body { color: red" } }), UnusableReplyError);
@@ -194,6 +337,16 @@ test("text colors from the AI are made readable", () => {
     assert.equal(followed.color.custom, "#203080");
 });
 
+test("smart models' colors are only pointed out", () => {
+    const on = { background: /** @type {[number, number, number]} */ ([23, 23, 23]), showsBubbles: true };
+    const read = (correct) => parseStyleReply(JSON.stringify({ color: "#171717" }), { base: createDefaultStyle(), parts: ALL, findFont, on, correct });
+    assert.deepEqual([read(false).style.color.custom, read(false).unreadable, read(false).adjusted], ["#171717", ["#171717"], []]);
+    assert.deepEqual([read(true).unreadable.length, read(true).adjusted.length], [0, 1]);
+    assert.deepEqual(["small", "capable", "frontier"].map(level => correctsColors({ level, readable: "auto" })), [true, true, false]);
+    assert.equal(correctsColors({ level: "frontier", readable: "on" }), true);
+    assert.equal(correctsColors({ level: "small", readable: "off" }), false);
+});
+
 test("unusable replies", () => {
     for (const reply of ["I can't do that.", "{}", "{\"reason\": \"nothing\"}", { color: "reddish" }, { effects: ["explosion"] }, { enabled: false, core: { fonts: { google: true } }, fps: 60 }, "[]", { targets: 5, gradient: 7, effects: 3, animations: null, bubbles: "x", font: 5 }]) {
         assert.throws(() => parse(reply), UnusableReplyError, JSON.stringify(reply));
@@ -217,7 +370,29 @@ test("random replies never break a style", () => {
 });
 
 test("AI settings are repaired", () => {
-    assert.deepEqual(sanitizeCore({}).ai, { prompt: "", maxTokens: 2000, model: "", parts: ALL, strength: "auto" });
-    assert.deepEqual(sanitizeCore({ ai: { parts: ["font", "x"], strength: "toString", maxTokens: 5, prompt: "old" } }).ai, { prompt: "", maxTokens: 200, model: "", parts: ["font"], strength: "auto" });
-    assert.equal(sanitizeCore({ ai: { prompt: "a {{format}}", strength: "bold" } }).ai.prompt, "a {{format}}");
+    const defaults = createDefaultAi();
+    for (const raw of [undefined, null, 5, {}, { models: 5, texts: "x", concerns: [], ownConcerns: {} }]) {
+        assert.deepEqual(sanitizeAi(raw), defaults);
+    }
+    assert.deepEqual(sanitizeCore({}).ai, defaults);
+    // Safe by default.
+    assert.deepEqual([defaults.webSearch, defaults.structured, defaults.sendCard, defaults.previewFirst], [false, "auto", true, false]);
+
+    const ai = sanitizeAi({
+        parts: ["font", "x"], strength: "toString", maxTokens: 5, webSearch: "yes", structured: true,
+        models: { a: { level: "frontier", readable: "x" }, b: { level: "genius" }, c: 5 },
+        ownConcerns: [{ id: "own-1", label: " ", text: 5 }, { id: "flashing", label: "x", text: "y" }, { id: "own-1" }, null], concerns: { flashing: false, "own-1": true, junk: true },
+        texts: { small: { main: "x", junk: "y", system: 5, request: TEXTS.request.defaults.small }, other: { main: "x" } },
+    });
+    assert.deepEqual([ai.parts, ai.strength, ai.maxTokens, ai.webSearch], [["font"], "auto", 200, false]);
+    assert.deepEqual(ai.models, { a: { level: "frontier", readable: "auto" }, b: { level: "capable", readable: "auto" } });
+    assert.deepEqual(ai.ownConcerns, [{ id: "own-1", label: "Unnamed", text: "" }]);
+    assert.deepEqual(ai.concerns, { ...defaults.concerns, flashing: false, "own-1": true });
+    assert.deepEqual(ai.texts, { small: { main: "x" }, capable: {}, frontier: {} });
+    assert.deepEqual(sanitizeAi(ai), ai);
+
+    // The prompt of alpha.6 is taken over, older ones asked for another format.
+    assert.equal(sanitizeAi({ prompt: "a {{format}}" }).texts.capable.main, "a {{format}}");
+    assert.deepEqual(sanitizeAi({ prompt: "old" }).texts, defaults.texts);
+    assert.deepEqual(getModelSettings(defaults, "toString"), { level: "capable", readable: "auto" });
 });

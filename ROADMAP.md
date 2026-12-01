@@ -29,7 +29,11 @@ In order of complexity.
     - [x] The user picks the model
     - [x] The AI knows the colors of the theme. A start for theme styling.
     - [x] Copes better with small models, which often ignore the format: repair replies, keep text readable, and retry
-5. [ ] **Separate project:** potentially leave the fork under a new name, as it does more than colorize dialogue
+    - [x] The user says how smart a model is, every text can be edited and previewed, web search is off unless turned on, structured output
+5. [ ] **Revisions** of styles (and CSS later), saved by hand and automatically, then **vision**
+6. [ ] **Themes:** let an AI make whole SillyTavern themes
+7. [ ] **Console**, CSS written by an AI, and its toggles. Users understand the risks without being restricted.
+8. [ ] **Separate project:** potentially leave the fork under a new name, as it does more than colorize dialogue
     - [ ] Decide on it, and on a name (e.g. "Dialogue Styles"; check that it isn't taken)
     - [ ] Credit the original creators (XanadusWorks, ZeroFata) and keep the MIT license notices
     - [ ] Decide what else is renamed: the settings key, the folder, slash commands and CSS names. Renaming the settings key needs another migration, so it's best done before leaving alpha.
@@ -58,7 +62,7 @@ After the dialogue features are complete:
 - [ ] Test renaming, duplicating and deleting real characters and personas
 - [x] Test AI suggestions with a real connection (a 0.6B local model)
 - [x] Test the AI with a larger local model (4B)
-- [ ] Test the AI with a large or hosted model
+- [x] Test the AI with hosted models (GLM 5.3, GLM 5.3 Flash and Gemini 4 Neon, over OpenRouter)
 - [ ] Check the GPU usage of animations, with a blurred theme in Firefox
 - [ ] Check the editor more fully in Firefox and on a phone, with light themes and the Bubbles chat style
 - [ ] Migrate a copy of real version 1 settings, and go back to `legacy`

@@ -1,5 +1,5 @@
 import { AI_PARTS, AI_STRENGTHS } from "./ai/parts.js";
-import { listModels, requestStyle } from "./ai/request.js";
+import { listModels, prepareRequest, sendRequest } from "./ai/request.js";
 import { SettingsStore } from "./settings/store.js";
 import { registerSlashCommands } from "./slash-commands.js";
 import {
@@ -33,16 +33,16 @@ function notify(message, type) {
 
 /**
  * @param {STCharacter} stChar
- * @param {{ style: import("./style/schema.js").CharacterStyle, request: string, signal?: AbortSignal }} options
- * @param {Partial<import("./settings/core.js").CoreSettings["ai"]>=} settings Instead of the saved ones.
+ * @param {{ style: import("./style/schema.js").CharacterStyle, request: string }} options
+ * @param {Partial<import("./settings/ai.js").AiSettings>=} settings Instead of the saved ones.
  */
-function askAi(stChar, { style, request, signal }, settings = {}) {
-    return requestStyle(stChar, { style, request, signal, settings: { ...store.core.ai, ...settings }, fontLoader });
+function prepareAiRequest(stChar, { style, request }, settings = {}) {
+    return prepareRequest(stChar, { style, request, settings: structuredClone({ ...store.core.ai, ...settings }), fontLoader });
 }
 
 /** @param {STCharacter} stChar */
 function openEditor(stChar) {
-    openStyleEditor(stChar, { store, styleSheets, fontLoader, requestStyle: askAi, notify }).catch(error => {
+    openStyleEditor(stChar, { store, styleSheets, fontLoader, prepareAiRequest, notify }).catch(error => {
         console.error("[XDC] The editor failed.", error);
         notify(`The editor couldn't be opened: ${error?.message ?? error}`, "error");
     });
@@ -161,7 +161,7 @@ const slashCommandApi = {
     aiStrengths: Object.keys(AI_STRENGTHS),
     /** Unknown names throw, so a typo can't let the AI change more than wanted. */
     async suggest(/** @type {STCharacter} */ stChar, /** @type {{ request: string, parts?: string, strength?: string, model?: string, apply: boolean }} */ { request, parts, strength, model, apply }) {
-        /** @type {Partial<import("./settings/core.js").CoreSettings["ai"]>} */
+        /** @type {Partial<import("./settings/ai.js").AiSettings>} */
         const settings = {};
         if (parts) {
             settings.parts = parts.toLowerCase().split(/[\s,]+/).filter(Boolean);
@@ -171,10 +171,12 @@ const slashCommandApi = {
             }
         }
         if (strength) {
-            if (!Object.hasOwn(AI_STRENGTHS, strength)) {
-                throw new Error(`Unknown strength '${strength}'. Use one of: ${Object.keys(AI_STRENGTHS).join(", ")}.`);
+            // The user's own can be given by their name.
+            const own = store.core.ai.ownStrengths.find(({ label }) => label.toLowerCase() === strength.toLowerCase());
+            if (!own && !Object.hasOwn(AI_STRENGTHS, strength)) {
+                throw new Error(`Unknown strength '${strength}'. Use one of: ${[...Object.keys(AI_STRENGTHS), ...store.core.ai.ownStrengths.map(({ label }) => label)].join(", ")}.`);
             }
-            settings.strength = strength;
+            settings.strength = own?.id ?? strength;
         }
         if (model) {
             const wanted = model.toLowerCase();
@@ -184,11 +186,11 @@ const slashCommandApi = {
             }
             settings.model = found.id;
         }
-        const { style, reason, ignored, adjusted } = await askAi(stChar, { style: store.getStyle(stChar), request }, settings);
+        const { style, reason, ignored, adjusted, unreadable } = await sendRequest(await prepareAiRequest(stChar, { style: store.getStyle(stChar), request }, settings));
         if (apply) {
             store.setStyle(stChar, style);
         }
-        return { reason, ignored, adjusted, style };
+        return { reason, ignored, adjusted, unreadable, style };
     },
 };
 

@@ -1,6 +1,7 @@
-import { DEFAULT_STYLE_PROMPT } from "../ai/prompt.js";
 import { normalizeCustomFps } from "../settings/core.js";
 import { FPS_PRESETS, MAX_CUSTOM_FPS, MIN_CUSTOM_FPS } from "../style/constants.js";
+import { createAiOptions } from "./ai-options.js";
+import { openPromptEditor } from "./prompt-editor.js";
 import { createButton, createCheckbox, createRange, createRow, createSelect, h, uniqueId } from "./controls.js";
 
 const FPS_NOTES = /** @type {Record<number, string>} */ ({ 0: "Unlimited (highest GPU usage)", 10: "10 FPS (lowest GPU usage)", 15: "15 FPS (default)" });
@@ -63,28 +64,11 @@ export function createSettingsPanel(store) {
     });
     updates.push(googleFonts.sync);
 
-    // AI prompt
-    const promptId = uniqueId();
-    const prompt = h("textarea", { id: promptId, class: "text_pole textarea_compact", rows: 8, value: core.ai.prompt || DEFAULT_STYLE_PROMPT });
+    // AI
     const aiStatus = h("span", { class: "dc-status" });
-    updates.push(() => aiStatus.textContent = core.ai.prompt ? "Custom prompt" : "");
-    prompt.addEventListener("change", () => {
-        const value = prompt.value.trim();
-        // Store "" for the default so improvements to it still reach users who never edited it.
-        core.ai.prompt = (value === DEFAULT_STYLE_PROMPT.trim() || value === "") ? "" : prompt.value;
-        if (core.ai.prompt && !core.ai.prompt.includes("{{format}}")) {
-            core.ai.prompt += "\n\n{{format}}";
-        }
-        prompt.value = core.ai.prompt || DEFAULT_STYLE_PROMPT;
-        changed();
-    });
-    const restore = createButton("fa-rotate-left", "Restore default prompt", "", () => {
-        core.ai.prompt = "";
-        prompt.value = DEFAULT_STYLE_PROMPT;
-        changed();
-    });
-    const macros = ["name", "description", "personality", "scenario", "theme", "style", "request", "format"]
-        .flatMap(macro => [" ", h("code", {}, `{{${macro}}}`)]);
+    updates.push(() => aiStatus.textContent = Object.values(core.ai.texts).some(texts => Object.keys(texts).length > 0) ? "Edited prompts" : "");
+    const aiOptions = createAiOptions(store);
+    updates.push(...aiOptions.map(control => control.sync));
 
     const content = h("div", { class: "inline-drawer-content dc-settings" },
         h("small", { class: "dc-hint" }, "To change how a character or persona looks, press ", h("i", { class: "fa-solid fa-palette" }),
@@ -118,9 +102,8 @@ export function createSettingsPanel(store) {
                     min: 500, max: 16000, step: 500, format: String,
                     get: () => core.ai.maxTokens, set: (v) => { core.ai.maxTokens = v; changed(); },
                 }).element,
-                h("label", { for: promptId }, "Prompt"), prompt,
-                h("small", { class: "dc-hint" }, "Macros:", ...macros, ". ", h("code", {}, "{{format}}"), " is required: it tells the AI how to reply."),
-                h("div", { class: "dc-button-row" }, restore))),
+                ...aiOptions.map(control => control.element),
+                h("div", { class: "dc-button-row" }, createButton("fa-pen-to-square", "Edit prompts", "Edit every text that's sent to the AI.", () => openPromptEditor(store))))),
         h("small", { class: "dc-hint" }, "Slash commands: ", h("code", {}, "/dc-color"), " ", h("code", {}, "/dc-gradient"), " ", h("code", {}, "/dc-suggest")),
     );
     updates.forEach(update => update());

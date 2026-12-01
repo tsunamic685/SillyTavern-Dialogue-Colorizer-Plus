@@ -10,8 +10,16 @@ import { getAvatarPalette } from "../st/palettes.js";
 import { STCharacter } from "../st/STCharacter.js";
 import { colorFields, createButton, createCheckbox, createColorInput, createRange, createRow, createSelect, h, uniqueId } from "./controls.js";
 import { COMMON_FONTS, guessFallback } from "../fonts/fallbacks.js";
+import { CONCERNS } from "../ai/concerns.js";
+import { MODEL_LEVELS, READABLE_MODES } from "../ai/levels.js";
+import { makeReadable } from "../ai/parse.js";
 import { AI_PARTS, AI_STRENGTHS } from "../ai/parts.js";
-import { listModels } from "../ai/request.js";
+import { alwaysSearches, getModelInfo, listModels, sendRequest } from "../ai/request.js";
+import { getModelSettings } from "../settings/ai.js";
+import { getTextBackground } from "../st/theme.js";
+import { createAiOptions } from "./ai-options.js";
+import { openPromptEditor } from "./prompt-editor.js";
+import { previewRequest, showSentRequests } from "./request-preview.js";
 import { AiSession } from "./ai-session.js";
 import { createFontPicker } from "./font-picker.js";
 import { createGradientEditor } from "./gradient-editor.js";
@@ -30,7 +38,7 @@ import { createReference } from "./reference.js";
  * @property {import("../settings/store.js").SettingsStore} store
  * @property {import("../st/stylesheets.js").StyleSheets} styleSheets
  * @property {import("../st/font-loader.js").FontLoader} fontLoader
- * @property {(stChar: STCharacter, options: { style: CharacterStyle, request: string, signal: AbortSignal }) => Promise<import("../ai/parse.js").StyleProposal>} requestStyle
+ * @property {(stChar: STCharacter, options: { style: CharacterStyle, request: string }) => Promise<import("../ai/request.js").PreparedRequest>} prepareAiRequest
  * @property {(message: string, type: "error" | "warning" | "success" | "info") => void} notify
  */
 
@@ -915,6 +923,47 @@ class StyleEditor {
         });
         fillModels();
 
+        // What the user says about the model, remembered for each one.
+        const modelInfo = () => getModelInfo(settings().model);
+        const modelSettings = () => getModelSettings(settings(), modelInfo().key);
+        const setModelSetting = (/** @type {"level" | "readable"} */ key, /** @type {string} */ value) => {
+            settings().models[modelInfo().key] = { ...modelSettings(), [key]: value };
+            store.saveCore();
+        };
+        const levelHint = h("small", { class: "dc-hint" });
+        this.#controls.push({ element: levelHint, sync: () => levelHint.textContent = MODEL_LEVELS[modelSettings().level].description });
+
+        // These lists change when the user adds their own.
+        const concernChips = h("div", { class: "dc-chips" });
+        /** @type {Control[]} */
+        let concernControls = [];
+        const strengthId = uniqueId();
+        const strength = h("select", { id: strengthId, class: "text_pole" });
+        strength.addEventListener("change", () => {
+            settings().strength = strength.value;
+            store.saveCore();
+        });
+        this.#controls.push({ element: concernChips, sync: () => {
+            const { ownConcerns, ownStrengths } = settings();
+            const own = JSON.stringify([ownConcerns, ownStrengths].map(list => list.map(({ id, label }) => [id, label])));
+            if (own !== concernChips.dataset.own) {
+                concernChips.dataset.own = own;
+                const concerns = [...Object.entries(CONCERNS).map(([id, { label }]) => ({ id, label })), ...ownConcerns];
+                concernControls = concerns.map(({ id, label }) => createCheckbox({
+                    label, chip: true, get: () => !!settings().concerns[id],
+                    set: (value) => {
+                        settings().concerns[id] = value;
+                        store.saveCore();
+                    },
+                }));
+                concernChips.replaceChildren(...concernControls.map(({ element }) => element));
+                strength.replaceChildren(...Object.entries(AI_STRENGTHS).map(([id, { label }]) => h("option", { value: id }, label)),
+                    ...ownStrengths.map(({ id, label }) => h("option", { value: id }, label)));
+            }
+            concernControls.forEach(control => control.sync());
+            strength.value = settings().strength;
+        } });
+
         const requestId = uniqueId();
         const request = h("textarea", {
             id: requestId, class: "text_pole textarea_compact dc-ai-request", rows: 2,
@@ -922,6 +971,8 @@ class StyleEditor {
         });
         const ask = () => this.#askAi(request.value.trim());
         const send = createButton("fa-wand-magic-sparkles", "Ask AI", "Nothing is saved until you press Apply.", ask);
+        const preview = createButton("fa-eye", "Preview", "Show exactly what will be sent.", () => this.#askAi(request.value.trim(), true));
+        const prompts = createButton("fa-pen-to-square", "Prompts", "Edit every text that's sent to the AI.", () => this.#openPrompts());
         const cancel = createButton("fa-stop", "Cancel", "", () => this.#aiRequest?.abort());
         const busy = h("span", { class: "dc-hint" }, h("i", { class: "fa-solid fa-spinner fa-spin" }), " Asking AI…");
         request.addEventListener("keydown", (event) => {
@@ -930,42 +981,74 @@ class StyleEditor {
                 ask();
             }
         });
+        const isIdle = () => this.#aiRequest === null;
 
         return this.#panel(h("div", { class: "dc-group-body" },
             createRow("Model", "The connection you're using, or one of your connection profiles. Your own connection isn't switched.", modelId, model),
+            this.#add(createSelect({
+                label: "It is", title: "How smart the model is. Remembered for each model.",
+                options: Object.entries(MODEL_LEVELS).map(([key, { label }]) => /** @type {[string, string]} */ ([key, label])),
+                get: () => modelSettings().level, set: (value) => setModelSetting("level", value),
+            })),
+            levelHint,
+            this.#when(this.#hint("This model searches the web whatever is asked for."), () => alwaysSearches(modelInfo()) && !settings().webSearch),
             h("div", { class: "dc-row", title: "Anything else stays exactly as it is, whatever the AI does." }, h("label", {}, "May change"),
                 h("div", { class: "dc-chips" }, ...Object.entries(AI_PARTS).map(([key, label]) => part(key, label)))),
-            this.#add(createSelect({
-                label: "How much", title: "Only a wish: how closely it's followed depends on the model.",
-                options: Object.entries(AI_STRENGTHS).map(([key, { label }]) => /** @type {[string, string]} */ ([key, label])),
-                get: () => settings().strength,
-                set: (value) => {
-                    settings().strength = value;
-                    store.saveCore();
-                },
-            })),
+            createRow("How much", "Only a wish: how closely it's followed depends on the model.", strengthId, strength),
+            h("div", { class: "dc-row", title: "Only tells the AI. Nothing is enforced by this." }, h("label", {}, "Ask it to avoid"), concernChips),
             h("label", { for: requestId }, "Request"),
             request,
             h("div", { class: "dc-button-row" },
-                this.#when(send, () => this.#aiRequest === null), this.#when(busy, () => this.#aiRequest !== null), this.#when(cancel, () => this.#aiRequest !== null)),
+                this.#when(send, isIdle), this.#when(preview, isIdle), this.#when(prompts, isIdle),
+                this.#when(busy, () => !isIdle()), this.#when(cancel, () => !isIdle())),
             this.#when(this.#aiResult, () => this.#ai.versions.length > 0),
-            this.#hint("Sends the name, description, personality and scenario (or the persona description), the current style and your theme's colors to the chosen model. To make more models available here, save them as connection profiles."),
+            h("details", { class: "dc-layer-more" }, h("summary", {}, "More options"), h("div", { class: "dc-group-body" },
+                this.#add(createSelect({
+                    label: "Hard-to-read colors", title: "For this model: whether text colors from the AI are corrected if they're hard to read.",
+                    options: /** @type {[string, string][]} */ (Object.entries(READABLE_MODES)),
+                    get: () => modelSettings().readable, set: (value) => setModelSetting("readable", value),
+                })),
+                ...createAiOptions(store).map(control => this.#add(control)))),
+            this.#hint("To make more models available here, save them as connection profiles."),
         ));
     }
 
-    /** @param {string} request */
-    async #askAi(request) {
+    async #openPrompts() {
+        const { store, prepareAiRequest } = this.#services;
+        const { level } = getModelSettings(store.core.ai, getModelInfo(store.core.ai.model).key);
+        /** @type {Record<string, string> | undefined} */
+        let macros;
+        try {
+            macros = (await prepareAiRequest(this.#stChar, { style: this.#style, request: "" })).macros;
+        }
+        catch {
+            // Texts can be edited without showing what macros stand for.
+        }
+        await openPromptEditor(store, { level, macros });
+        this.refresh();
+    }
+
+    /**
+     * @param {string} request
+     * @param {boolean=} preview Show what will be sent first.
+     */
+    async #askAi(request, preview = this.#services.store.core.ai.previewFirst) {
         if (this.#aiRequest) {
             return;
         }
+        const { store, notify, prepareAiRequest } = this.#services;
         const controller = new AbortController();
         this.#aiRequest = controller;
         this.refresh();
         const before = structuredClone(this.#style);
         try {
-            const proposal = await this.#services.requestStyle(this.#stChar, { style: before, request, signal: controller.signal });
+            const prepared = await prepareAiRequest(this.#stChar, { style: before, request });
+            if ((preview && !await previewRequest(prepared, store)) || controller.signal.aborted || this.#closed) {
+                return;
+            }
+            const proposal = await sendRequest(prepared, controller.signal);
             if (!controller.signal.aborted && !this.#closed) {
-                this.#ai.add({ ...proposal, request }, before);
+                this.#ai.add({ ...proposal, request, base: before }, before);
                 this.#showAiVersion();
             }
         }
@@ -973,7 +1056,7 @@ class StyleEditor {
             // Stopping can show up as any kind of error.
             if (!controller.signal.aborted) {
                 console.error("[XDC] The AI request failed.", error);
-                this.#services.notify(`The AI couldn't change the style: ${error?.cause?.message ?? error?.message ?? error}`, "error");
+                notify(`The AI couldn't change the style: ${error?.cause?.message ?? error?.message ?? error}`, "error");
             }
         }
         finally {
@@ -982,6 +1065,18 @@ class StyleEditor {
                 this.refresh();
             }
         }
+    }
+
+    /** Makes the colors of the shown version readable that the AI chose. */
+    #fixReadability() {
+        const { current } = this.#ai;
+        if (!current) {
+            return;
+        }
+        const style = structuredClone(this.#style);
+        current.adjusted = [...current.adjusted, ...makeReadable(style, current.base ?? this.#ai.applied, getTextBackground(this.#stChar))];
+        current.unreadable = [];
+        this.#change(target => Object.assign(target, style));
     }
 
     #refreshAi() {
@@ -1020,10 +1115,13 @@ class StyleEditor {
             ...(current.request ? [this.#hint(h("b", {}, "Request: "), current.request)] : []),
             ...(current.reason ? [h("div", {}, current.reason)] : []),
             ...(current.adjusted.length > 0 ? [this.#hint(`Made readable on the background: ${current.adjusted.join(", ")}.`)] : []),
+            ...(current.unreadable.length > 0 ? [h("div", { class: "dc-ai-versions" }, this.#hint(`Hard to read on your theme: ${current.unreadable.join(", ")}.`),
+                createButton("fa-wand-magic", "Fix", "Make them readable.", () => this.#fixReadability()))] : []),
             ...(current.ignored.length > 0 ? [this.#warning(`Ignored: ${current.ignored.join(", ")}.`)] : []),
             h("div", { class: "dc-button-row" },
                 ...(isPending ? [createApply(), createDiscard()] : []),
-                ...(index > 0 && !this.#aiRequest ? [createButton("fa-rotate-right", "Try again", "Ask for another version, with the same request and starting point.", tryAgain)] : [])),
+                ...(index > 0 && !this.#aiRequest ? [createButton("fa-rotate-right", "Try again", "Ask for another version, with the same request and starting point.", tryAgain)] : []),
+                ...(current.sent.length > 0 ? [createButton("fa-paper-plane", "What was sent", "Show the request this version comes from.", () => showSentRequests(current.sent))] : [])),
         );
     }
 

@@ -16,6 +16,7 @@ import { takeParts } from "./parts.js";
  * @property {CharacterStyle} style
  * @property {string} reason The AI's explanation (may be empty).
  * @property {string[]} ignored What couldn't be used, for the user.
+ * @property {string[]} unreadable Colors that are hard to read and weren't changed.
  * @property {string[]} adjusted Colors that were changed to stay readable, like `"#111111 → #777777"`.
  */
 
@@ -223,11 +224,12 @@ class ReplyReader {
  * @param {(family: string) => { source: string, family: string }?} options.findFont Where a font can be had on this
  * device, or `null` if it can't.
  * @param {{ background: [number, number, number], showsBubbles: boolean }?=} options.on What text is shown on without
- * bubbles of its own. Text colors are made readable on it, as small models in particular pick ones that aren't.
+ * bubbles of its own.
+ * @param {boolean=} options.correct Make the AI's text colors readable on it, instead of only pointing them out.
  * @returns {StyleProposal}
  * @throws {UnusableReplyError}
  */
-export function parseStyleReply(reply, { base, parts, findFont, on = null }) {
+export function parseStyleReply(reply, { base, parts, findFont, on = null, correct = true }) {
     const raw = extractJson(reply);
     if (!raw) {
         throw new UnusableReplyError(isUnfinishedThinking(reply)
@@ -267,8 +269,10 @@ export function parseStyleReply(reply, { base, parts, findFont, on = null }) {
             ? `The AI only suggested what can't be used: ${[...new Set(reader.ignored)].join(", ")}.`
             : "The AI's reply didn't change anything.");
     }
-    const adjusted = on ? makeReadable(result, base, on) : [];
-    return { style: result, adjusted, reason: typeof raw.reason === "string" ? raw.reason.trim().slice(0, 400) : "", ignored: [...new Set(reader.ignored)] };
+    const changed = on ? makeReadable(correct ? result : structuredClone(result), base, on) : [];
+    return {
+        style: result, adjusted: correct ? changed : [], unreadable: correct ? [] : changed.map(change => change.split(" ")[0]), reason: typeof raw.reason === "string" ? raw.reason.trim().slice(0, 400) : "", ignored: [...new Set(reader.ignored)],
+    };
 }
 
 /**
@@ -279,7 +283,7 @@ export function parseStyleReply(reply, { base, parts, findFont, on = null }) {
  * @param {{ background: [number, number, number], showsBubbles: boolean }} on
  * @returns {string[]}
  */
-function makeReadable(style, base, on) {
+export function makeReadable(style, base, on) {
     const { bubble, color } = style;
     /** @type {ExColor} */
     let background = ExColor.fromRgb(on.background);
@@ -359,6 +363,7 @@ function readFont(reader, raw, style, findFont) {
     if (!isObject(value)) {
         return;
     }
+    const before = structuredClone(style.font);
     const size = toNumber(value.size);
     style.font.size = size === undefined ? style.font.size : (size <= 3 ? size * 100 : size);
     if (isObject(value.targets)) {
@@ -379,6 +384,8 @@ function readFont(reader, raw, style, findFont) {
         Object.assign(style.font, { ...found, fallback: "" });
     }
     else {
+        // Its size and targets were meant for that font.
+        style.font = before;
         reader.ignored.push(`the font “${family}”, which isn't available here`);
     }
 }

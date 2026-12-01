@@ -9,6 +9,9 @@ import { stylesEqual } from "../style/schema.js";
  * @property {string} reason
  * @property {string[]} ignored
  * @property {string[]} adjusted
+ * @property {string[]} unreadable
+ * @property {CharacterStyle=} base What it was made from.
+ * @property {import("../ai/request.js").SentRequest[]} sent
  */
 
 /** The versions an AI made while the editor is open, and which of them is shown. */
@@ -40,7 +43,7 @@ export class AiSession {
      */
     add(version, before) {
         if (this.versions.length === 0) {
-            this.versions.push({ style: structuredClone(before), request: "", reason: "", ignored: [], adjusted: [] });
+            this.versions.push({ style: structuredClone(before), request: "", reason: "", ignored: [], adjusted: [], unreadable: [], sent: [] });
             this.index = 0;
         }
         this.versions.length = this.index + 1;

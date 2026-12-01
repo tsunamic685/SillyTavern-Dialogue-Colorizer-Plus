@@ -1,59 +1,89 @@
-import { AI_STRENGTHS } from "./parts.js";
-import { describeFormat, toAiFormat } from "./format.js";
+import { CONCERNS } from "./concerns.js";
+import { createExample, describeFonts, toAiFormat } from "./format.js";
+import { MODEL_LEVELS } from "./levels.js";
+import { getText } from "./texts.js";
 
-/** Longest a single card field can be in the prompt, so huge cards don't blow the context. */
-const MAX_FIELD_LENGTH = 2000;
-
-export const STYLE_SYSTEM_PROMPT = "You are a designer who styles how the messages of a character look in a chat app. You only reply with a single JSON object.";
-
-export const DEFAULT_STYLE_PROMPT = `Design how the messages of this character look. Fit the character's personality, appearance and mood, and make it go well with the chat's theme. Text must stay easy to read on what it's shown on, so never use a similar color for text. Effects shouldn't distract from reading.
-
-Theme: {{theme}}
-
-Name: {{name}}
-Description: {{description}}
-Personality: {{personality}}
-Scenario: {{scenario}}
-
-The current style:
-{{style}}
-
-Request: {{request}}
-
-{{format}}`;
-
-export const DEFAULT_REQUEST = "Design a style that fits this character.";
-
-/** @param {string} text */
-function truncate(text) {
-    const trimmed = String(text ?? "").trim();
-    return trimmed.length <= MAX_FIELD_LENGTH ? trimmed : `${trimmed.slice(0, MAX_FIELD_LENGTH)}…`;
+/**
+ * Fills `{{macros}}`. Unknown ones are left as they are.
+ *
+ * @param {string} template
+ * @param {(name: string) => string | undefined} getValue
+ * @returns {string}
+ */
+export function fillMacros(template, getValue) {
+    return template.replace(/\{\{(\w+)\}\}/g, (match, name) => getValue(name.toLowerCase()) ?? match);
 }
 
 /**
- * Fills the `{{macros}}` of a prompt template. Unknown macros are left as they are.
- *
- * @param {string} template
- * @param {object} options
- * @param {{ name: string, description: string, personality: string, scenario: string }} options.info
- * @param {import("../style/schema.js").CharacterStyle} options.style
- * @param {string[]} options.parts
- * @param {string} options.strength A key of {@link AI_STRENGTHS}.
- * @param {string} options.request What the user asked for (may be empty).
- * @param {string} options.theme A description of the theme.
- * @param {import("./format.js").AvailableFonts} options.fonts
+ * @typedef {object} PromptOptions
+ * @property {import("./texts.js").EditedTexts} edited
+ * @property {string} level
+ * @property {{ name: string, description: string, personality: string, scenario: string }} info
+ * @property {boolean} sendCard Whether more than the name is sent.
+ * @property {import("../style/schema.js").CharacterStyle} style
+ * @property {string[]} parts
+ * @property {string} strength A key of `AI_STRENGTHS`, or the id of one of the user's own.
+ * @property {import("./texts.js").OwnText[]} ownStrengths
+ * @property {Record<string, boolean>} concerns Which ones are on, by key or id.
+ * @property {import("./texts.js").OwnText[]} ownConcerns
+ * @property {string} request What the user asked for (may be empty).
+ * @property {string} theme
+ * @property {{ name: string, hex: string }[]} palette
+ * @property {import("./format.js").AvailableFonts} fonts
  */
-export function buildStylePrompt(template, { info, style, parts, strength, request, theme, fonts }) {
+
+/**
+ * What every macro currently stands for.
+ *
+ * @param {PromptOptions} options
+ * @returns {Record<string, string>}
+ */
+export function getMacroValues(options) {
+    const { edited, level, info, sendCard, style, parts, strength, ownStrengths, concerns, ownConcerns, request, theme, palette, fonts } = options;
+    const text = (/** @type {string} */ key) => getText(edited, level, key);
+    const { cardLength } = MODEL_LEVELS[level];
+    const field = (/** @type {string} */ value) => {
+        const trimmed = sendCard ? String(value ?? "").trim() : "";
+        return cardLength > 0 && trimmed.length > cardLength ? `${trimmed.slice(0, cardLength)}…` : trimmed;
+    };
+    const name = String(info.name ?? "").trim() || "(unnamed)";
+    const card = { description: field(info.description), personality: field(info.personality), scenario: field(info.scenario) };
+
+    const ownStrength = ownStrengths.find(({ id }) => id === strength);
+    const strengthText = ownStrength ? ownStrength.text : text(`strength.${strength}`);
     /** @type {Record<string, string>} */
     const values = {
-        name: truncate(info.name) || "(unnamed)",
-        description: truncate(info.description) || "(none)",
-        personality: truncate(info.personality) || "(none)",
-        scenario: truncate(info.scenario) || "(none)",
+        ...card,
+        name,
+        card: [`Name: ${name}`, ...Object.entries(card).filter(([, value]) => value).map(([key, value]) => `${key[0].toUpperCase()}${key.slice(1)}: ${value}`)].join("\n"),
         theme,
+        palette: palette.map(({ name: color, hex }) => `${color} ${hex}`).join(", "),
         style: JSON.stringify(toAiFormat(style, parts)),
-        request: [truncate(request) || DEFAULT_REQUEST, AI_STRENGTHS[strength]?.instruction].filter(Boolean).join(" "),
-        format: describeFormat(parts, fonts),
+        request: [request.trim() || text("request"), strengthText].filter(Boolean).join(" "),
+        concerns: [
+            ...Object.keys(CONCERNS).filter(key => concerns[key]).map(key => text(`concern.${key}`)),
+            ...ownConcerns.filter(({ id }) => concerns[id]).map(own => own.text),
+        ].filter(Boolean).join(" "),
+        fonts: describeFonts(fonts),
+        example: createExample(parts, "#RRGGBB"),
     };
-    return template.replace(/\{\{(\w+)\}\}/g, (match, key) => Object.hasOwn(values, key.toLowerCase()) ? values[key.toLowerCase()] : match);
+    // The text of cards isn't filled: what looks like a macro in it isn't meant for this.
+    values.format = fillMacros(["format.intro", ...parts.map(part => `format.${part}`)].map(text).filter(Boolean).join("\n"),
+        macro => Object.hasOwn(values, macro) ? values[macro] : undefined);
+    return values;
+}
+
+/**
+ * @param {PromptOptions} options
+ * @returns {{ system: string, prompt: string }}
+ */
+export function buildPrompt(options) {
+    const values = getMacroValues(options);
+    const fill = (/** @type {string} */ key) => {
+        // In one go, so what looks like a macro in a card isn't filled.
+        const filled = fillMacros(getText(options.edited, options.level, key), macro => Object.hasOwn(values, macro) ? values[macro] : undefined);
+        // Nothing is left behind where macros were empty.
+        return filled.replace(/\n{3,}/g, "\n\n").trim();
+    };
+    return { system: fill("system"), prompt: fill("main") };
 }
