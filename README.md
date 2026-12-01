@@ -4,8 +4,8 @@ This is a fork of [XanadusWorks/SillyTavern-Dialogue-Colorizer](https://github.c
 
 ## Features
 - **Every character and persona has its own style.** There are no global style settings: characters you never edited use their avatar's color on dialogue, and nothing else.
-- **Editor:** press the palette button next to *Add to Favorites* on a character card, or the one in the persona panel. Changes show in the chat right away. *Undo changes* goes back to how it was when you opened the editor, *Reset* goes back to the default, and *Copy from…* copies the style of another character or persona.
-  - **Color:** from the avatar, a custom color, or off; applied to dialogue, the name, *italic* narration and/or chat bubbles.
+- **Editor:** press the palette button next to *Add to Favorites* on a character card, or the one in the persona panel. Changes show in the chat right away. *Undo changes* goes back to how it was when you opened the editor, *Reset* goes back to the default after asking, and *Copy from…* copies the style of another character or persona.
+  - **Color:** from the avatar, a custom color, or off; applied to dialogue, the name, *italic* narration and/or chat bubbles. Bubbles follow the text, or can be **customized separately** with their own colors, gradient, animations and effects.
   - **Gradient:** for text and/or bubbles. Colors come from a hue shift, the avatar, or a visual gradient editor (click the bar to add a color, drag markers to move them, drag them off the bar to remove them). Linear, radial or conic. *Color bands* shows the colors as solid bands, without transitions.
   - **Animation:** Pan, Flow, Shimmer, Hue Cycle, Pulse and Flicker, each with its own duration. They can be combined. Respects "reduce motion".
   - **Effects:** glow, neon, outline, shadow, underline, bold and letter spacing. They're stacked in the order of the list, can be turned off separately, and some can be added more than once.

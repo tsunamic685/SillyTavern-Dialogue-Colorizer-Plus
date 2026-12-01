@@ -19,10 +19,12 @@ const FALLBACK_COLOR = "#ffffff";
  * @param {Record<string, LayerDefinition>} options.definitions
  * @param {() => Layer[]} options.get
  * @param {(update: (layers: Layer[]) => void) => void} options.change Changes the layers in place.
+ * @param {string=} options.dialogueLabel What the character's own color is called.
+ * @param {(key: string) => boolean=} options.isParamHidden Parameters that currently don't apply.
  * @param {(layer: Layer) => string?} options.getWarning Why a layer currently does nothing, or `null`.
  * @returns {Control}
  */
-export function createLayerList({ noun, definitions, get, change, getWarning }) {
+export function createLayerList({ noun, definitions, get, change, getWarning, dialogueLabel = "Dialogue color", isParamHidden = () => false }) {
     const list = h("div", { class: "dc-layers" });
     const empty = h("small", { class: "dc-hint" }, `No ${noun}s yet. Add as many as you like (up to ${MAX_LAYERS}); they're stacked in this order.`);
     const addSelect = h("select", { class: "text_pole dc-layer-add", "aria-label": `Add ${noun}` });
@@ -91,7 +93,11 @@ export function createLayerList({ noun, definitions, get, change, getWarning }) 
 
         const warning = h("small", { class: "dc-hint dc-hint-warn" });
         const params = Object.entries(definition.params).map(([key, param]) =>
-            createParam(param, () => get()[index]?.[key] ?? param.default, value => setValue(key, value), add));
+            createParam(param, () => get()[index]?.[key] ?? param.default, value => setValue(key, value), add, dialogueLabel));
+        params.forEach((element, i) => {
+            const key = Object.keys(definition.params)[i];
+            add({ element, sync: () => element.classList.toggle("displayNone", isParamHidden(key)) });
+        });
         const layerElement = h("div", { class: "dc-layer" },
             h("div", { class: "dc-layer-header" },
                 add(createCheckbox({ label: definition.label, title: definition.description, get: () => get()[index]?.enabled ?? true, set: value => setValue("enabled", value) })),
@@ -120,9 +126,10 @@ export function createLayerList({ noun, definitions, get, change, getWarning }) 
  * @param {() => any} get
  * @param {(value: any) => void} set
  * @param {(control: Control) => HTMLElement} add
+ * @param {string} dialogueLabel
  * @returns {HTMLElement}
  */
-function createParam(param, get, set, add) {
+function createParam(param, get, set, add, dialogueLabel) {
     switch (param.kind) {
         case "number":
             return add(createRange({ ...param, get, set, format: value => `${value}${param.unit}` }));
@@ -133,7 +140,7 @@ function createParam(param, get, set, add) {
         default: {
             const id = uniqueId();
             const select = h("select", { id, class: "text_pole" },
-                h("option", { value: DIALOGUE_COLOR_STOP }, "Dialogue color"), h("option", { value: "custom" }, "Custom"));
+                h("option", { value: DIALOGUE_COLOR_STOP }, dialogueLabel), h("option", { value: "custom" }, "Custom"));
             const input = createColorInput({ label: param.label, onChange: set });
             select.addEventListener("change", () => set(
                 select.value === DIALOGUE_COLOR_STOP ? DIALOGUE_COLOR_STOP : (param.default === DIALOGUE_COLOR_STOP ? FALLBACK_COLOR : param.default)));

@@ -1,9 +1,28 @@
 import {
-    ColorSource, DEFAULT_COLOR_HEX, DEFAULT_GRADIENT_END_HEX, GradientSource, GradientType,
+    ColorSource, DEFAULT_BUBBLE_HEX, DEFAULT_COLOR_HEX, DEFAULT_GRADIENT_END_HEX, GradientSource, GradientType,
     MAX_GRADIENT_COLORS, MIN_GRADIENT_COLORS,
 } from "./constants.js";
-import { ANIMATIONS, createLayer, EFFECTS, sanitizeLayers } from "./layers.js";
+import { ANIMATIONS, BUBBLE_ANIMATIONS, BUBBLE_EFFECTS, createLayer, EFFECTS, sanitizeLayers } from "./layers.js";
 import { clamp, DIALOGUE_COLOR_STOP, evenlySpacedStops, normalizeHex, sanitizeStops } from "./stops.js";
+
+/** The part of a gradient that's the same for text and bubbles. */
+function createDefaultGradient() {
+    return {
+        /** @type {string} One of {@link GradientSource}. */
+        source: GradientSource.HUE,
+        /** @type {string} One of {@link GradientType}. */
+        type: GradientType.LINEAR,
+        /** Linear: direction. Conic: start angle. In degrees. */
+        angle: 90,
+        /** Hue rotation between each color, in degrees. */
+        hueShift: 40,
+        /** Number of automatic colors, including the dialogue color. */
+        count: 2,
+        stops: evenlySpacedStops([DIALOGUE_COLOR_STOP, DEFAULT_GRADIENT_END_HEX]),
+        /** Bands of solid color, without transitions between them. */
+        banded: false,
+    };
+}
 
 /**
  * Everything about how one character or persona looks. This is the look of characters that were never edited.
@@ -32,23 +51,31 @@ export function createDefaultStyle() {
             text: false,
             /** Use the gradient for chat bubbles. */
             bubbles: false,
-            /** @type {string} One of {@link GradientSource}. */
-            source: GradientSource.HUE,
-            /** @type {string} One of {@link GradientType}. */
-            type: GradientType.LINEAR,
-            /** Linear: direction. Conic: start angle. In degrees. */
-            angle: 90,
-            /** Hue rotation between each color, in degrees. */
-            hueShift: 40,
-            /** Number of automatic colors, including the dialogue color. */
-            count: 2,
-            stops: evenlySpacedStops([DIALOGUE_COLOR_STOP, DEFAULT_GRADIENT_END_HEX]),
-            /** Bands of solid color, without transitions between them. */
-            banded: false,
+            ...createDefaultGradient(),
         },
         /** @type {import("./layers.js").Layer[]} Stacked in this order; see {@link ANIMATIONS}. */
         animations: [],
         /** @type {import("./layers.js").Layer[]} Stacked in this order; see {@link EFFECTS}. */
+        effects: [],
+        /** How bubbles look if they're separate. Otherwise they follow the text, with their own lightness. */
+        bubble: createDefaultBubble(),
+    };
+}
+
+/** @typedef {ReturnType<typeof createDefaultBubble>} BubbleStyle */
+export function createDefaultBubble() {
+    return {
+        separate: false,
+        color: {
+            /** @type {string} Avatar colors use the bubble lightness; custom colors are used as they are. */
+            source: ColorSource.AVATAR,
+            custom: DEFAULT_BUBBLE_HEX,
+        },
+        /** Here, {@link DIALOGUE_COLOR_STOP} means the bubble's own color. */
+        gradient: { enabled: false, ...createDefaultGradient() },
+        /** @type {import("./layers.js").Layer[]} See {@link BUBBLE_ANIMATIONS}. */
+        animations: [],
+        /** @type {import("./layers.js").Layer[]} See {@link BUBBLE_EFFECTS}. */
         effects: [],
     };
 }
@@ -103,6 +130,42 @@ function upgradeLayers(raw) {
     };
 }
 
+/** @param {any} gradient */
+function sanitizeGradient(gradient) {
+    const defaults = createDefaultGradient();
+    const stops = sanitizeStops(gradient.stops);
+    return {
+        source: toOption(gradient.source, GradientSource, defaults.source),
+        type: toOption(gradient.type, GradientType, defaults.type),
+        angle: toNumber(gradient.angle, 0, 360, defaults.angle),
+        hueShift: toNumber(gradient.hueShift, -180, 180, defaults.hueShift),
+        count: Math.round(toNumber(gradient.count, MIN_GRADIENT_COLORS, MAX_GRADIENT_COLORS, defaults.count)),
+        stops: stops.length >= 2 ? stops : defaults.stops,
+        banded: toBoolean(gradient.banded, defaults.banded),
+    };
+}
+
+/**
+ * @param {any} raw
+ * @returns {BubbleStyle}
+ */
+function sanitizeBubble(raw) {
+    const defaults = createDefaultBubble();
+    const bubble = asObject(raw);
+    const color = asObject(bubble.color);
+    const gradient = asObject(bubble.gradient);
+    return {
+        separate: toBoolean(bubble.separate, defaults.separate),
+        color: {
+            source: color.source === ColorSource.CUSTOM ? ColorSource.CUSTOM : ColorSource.AVATAR,
+            custom: normalizeHex(color.custom) ?? defaults.color.custom,
+        },
+        gradient: { enabled: toBoolean(gradient.enabled, defaults.gradient.enabled), ...sanitizeGradient(gradient) },
+        animations: sanitizeLayers(BUBBLE_ANIMATIONS, bubble.animations),
+        effects: sanitizeLayers(BUBBLE_EFFECTS, bubble.effects),
+    };
+}
+
 /**
  * Returns a complete, valid style. Anything missing or invalid becomes the default; unknown keys are dropped.
  *
@@ -116,7 +179,6 @@ export function sanitizeStyle(raw) {
     const targets = asObject(style.targets);
     const gradient = asObject(style.gradient);
     const { animations, effects } = upgradeLayers(style);
-    const stops = sanitizeStops(gradient.stops);
 
     return {
         color: {
@@ -134,16 +196,11 @@ export function sanitizeStyle(raw) {
         gradient: {
             text: toBoolean(gradient.text, defaults.gradient.text),
             bubbles: toBoolean(gradient.bubbles, defaults.gradient.bubbles),
-            source: toOption(gradient.source, GradientSource, defaults.gradient.source),
-            type: toOption(gradient.type, GradientType, defaults.gradient.type),
-            angle: toNumber(gradient.angle, 0, 360, defaults.gradient.angle),
-            hueShift: toNumber(gradient.hueShift, -180, 180, defaults.gradient.hueShift),
-            count: Math.round(toNumber(gradient.count, MIN_GRADIENT_COLORS, MAX_GRADIENT_COLORS, defaults.gradient.count)),
-            stops: stops.length >= 2 ? stops : defaults.gradient.stops,
-            banded: toBoolean(gradient.banded, defaults.gradient.banded),
+            ...sanitizeGradient(gradient),
         },
         animations: sanitizeLayers(ANIMATIONS, animations),
         effects: sanitizeLayers(EFFECTS, effects),
+        bubble: sanitizeBubble(style.bubble),
     };
 }
 

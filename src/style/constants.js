@@ -23,6 +23,7 @@ export const GradientType = Object.freeze({
 });
 
 export const DEFAULT_COLOR_HEX = "#e18a24";
+export const DEFAULT_BUBBLE_HEX = "#3d2a18";
 export const DEFAULT_GRADIENT_END_HEX = "#b45ce1";
 
 export const MIN_GRADIENT_COLORS = 2;
@@ -32,3 +33,6 @@ export const MAX_GRADIENT_COLORS = 6;
 export const FPS_PRESETS = Object.freeze([10, 15, 20, 30, 60, 0]);
 export const MIN_CUSTOM_FPS = 5;
 export const MAX_CUSTOM_FPS = 240;
+
+/** Bubbles that follow the text animate slower, by this factor. */
+export const BUBBLE_DURATION_FACTOR = 2;

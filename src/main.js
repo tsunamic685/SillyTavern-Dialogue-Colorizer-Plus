@@ -113,7 +113,7 @@ const slashCommandApi = {
     animationStyles: ["default", "none", ...Object.keys(ANIMATIONS)],
     async getDialogueColor(/** @type {STCharacter} */ stChar) {
         const colors = await styleSheets.resolveColors(stChar);
-        return colors ? `#${colors.dialogue.toHex()}` : "";
+        return colors?.dialogue ? `#${colors.dialogue.toHex()}` : "";
     },
     setDialogueColor(/** @type {STCharacter} */ stChar, /** @type {string?} */ value) {
         const hex = value === null ? null : normalizeHex(value);
@@ -147,7 +147,9 @@ const slashCommandApi = {
     setGradientMode(/** @type {STCharacter} */ stChar, /** @type {string} */ mode) {
         store.updateStyle(stChar, style => {
             style.gradient.text = mode === "text" || mode === "both";
-            style.gradient.bubbles = mode === "bubbles" || mode === "both";
+            const forBubbles = mode === "bubbles" || mode === "both";
+            style.gradient.bubbles = forBubbles;
+            style.bubble.gradient.enabled = forBubbles;
         });
     },
     setAnimation(/** @type {STCharacter} */ stChar, /** @type {string} */ name) {

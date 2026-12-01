@@ -1,5 +1,6 @@
+import { BUBBLE_DURATION_FACTOR } from "./constants.js";
 import { DIALOGUE_COLOR_STOP, toCssGradient } from "./stops.js";
-import { enabledLayers } from "./layers.js";
+import { BUBBLE_ANIMATIONS, enabledLayers } from "./layers.js";
 
 /**
  * @typedef {import("./schema.js").CharacterStyle} CharacterStyle
@@ -16,8 +17,6 @@ const MES_TEXT_SELECTOR = ":is(.mes_text, .xdc-preview-text)";
 const NAME_SELECTOR = ":is(.name_text, .xdc-preview-name)";
 const BUBBLE_SELECTOR = ":is(.bubblechat .mes, .xdc-preview-mes.xdc-preview-bubble)";
 
-/** Bubbles animate slower than text, by this factor. */
-const BUBBLE_DURATION_FACTOR = 2;
 /** Longest list of values to generate for one timing function. */
 const MAX_TIMING_STEPS = 1200;
 
@@ -112,8 +111,33 @@ function animationCss(layer, fps, variables, factor = 1) {
     }
 }
 
+/** A light band, as a background: image, size and position. */
+const SHIMMER = ["linear-gradient(110deg, transparent 40%, rgba(255, 255, 255, 0.75) 50%, transparent 60%)", "250% 100%", "var(--xdc-shimmer) 0"];
+/** Bubbles are much larger than text, so it's fainter. */
+const BUBBLE_SHIMMER = [SHIMMER[0].replace("0.75", "0.15"), SHIMMER[1], SHIMMER[2]];
+
 /** @param {string} color */
 const colorCss = (color) => color === DIALOGUE_COLOR_STOP ? "var(--character-color)" : color;
+
+/** @param {string} color */
+const bubbleColorCss = (color) => color === DIALOGUE_COLOR_STOP ? "var(--character-bubble-color)" : color;
+
+/**
+ * @param {Layer} layer A bubble effect.
+ * @returns {string} A `box-shadow` value.
+ */
+function bubbleShadow(layer) {
+    const color = bubbleColorCss(layer.color);
+    switch (layer.type) {
+        case "glow":
+            return `0 0 ${layer.size}px ${color}`;
+        case "outline":
+            // Inside, as the chat cuts off anything to the left and right of bubbles.
+            return `inset 0 0 0 ${layer.size}px ${color}`;
+        default:
+            return `${layer.x}px ${layer.y}px ${layer.blur}px ${color}`;
+    }
+}
 
 /**
  * Filters rather than text shadows, which are drawn above clipped backgrounds and would muddy gradients.
@@ -172,12 +196,12 @@ export function buildCharacterCss({ escapedUid, style, colors, fps }) {
     const uidAttr = `[xdc-author_uid="${escapedUid}"]`;
     const mes = `${MES_SELECTOR}${uidAttr}`;
     const { targets, gradient } = style;
-    const { type, angle, banded } = gradient;
+    const separateBubble = style.bubble.separate || !colors.dialogue;
     const effects = enabledLayers(style.effects);
     const animations = enabledLayers(style.animations);
     const has = (/** @type {string} */ name) => animations.some(layer => layer.type === name);
 
-    const gradientCss = (/** @type {import("./stops.js").ResolvedStop[]} */ stops, /** @type {Layer[]} */ moving) => {
+    const gradientCss = (/** @type {import("./stops.js").ResolvedStop[]} */ stops, /** @type {Layer[]} */ moving, /** @type {{ type: string, angle: number, banded: boolean }} */ { type, angle, banded } = gradient) => {
         // Bands can simply repeat. Anything else, or going back and forth, needs a mirrored copy to be seamless.
         const tile = moving.length === 0 ? null : (banded && moving.every(layer => layer.type === "flow") ? "repeat" : "mirror");
         return toCssGradient(stops, { type, angle, banded, tile });
@@ -187,19 +211,19 @@ export function buildCharacterCss({ escapedUid, style, colors, fps }) {
 
     let css = `
         ${mes} {
-            --character-color: #${colors.dialogue.toHex()};
+            ${colors.dialogue ? `--character-color: #${colors.dialogue.toHex()};` : ""}
             ${colorVariables("--character-color", colors.stops)}
             --character-bubble-color: #${colors.bubble.toHex()};
             ${colorVariables("--character-bubble-color", colors.bubbleStops)}
-            --character-gradient: ${gradientCss(colors.stops, [])};
-            --character-bubble-gradient: ${gradientCss(colors.bubbleStops, [])};
+            ${colors.dialogue ? `--character-gradient: ${gradientCss(colors.stops, [])};` : ""}
+            --character-bubble-gradient: ${gradientCss(colors.bubbleStops, [], separateBubble ? style.bubble.gradient : gradient)};
         }
     `;
 
-    const textSelectors = [
+    const textSelectors = colors.dialogue ? [
         ...(targets.dialogue ? [`${mes} ${MES_TEXT_SELECTOR} q`] : []),
         ...(targets.names ? [`${mes} ${NAME_SELECTOR}`] : []),
-    ];
+    ] : [];
     const gradientMoves = animations.filter(layer => layer.type === "pan" || layer.type === "flow");
 
     if (textSelectors.length > 0) {
@@ -219,7 +243,7 @@ export function buildCharacterCss({ escapedUid, style, colors, fps }) {
         // Text is painted with a clipped background when it has a gradient or a shimmer.
         if (gradient.text || has("shimmer")) {
             const layers = [
-                ...(has("shimmer") ? [["linear-gradient(110deg, transparent 40%, rgba(255, 255, 255, 0.75) 50%, transparent 60%)", "250% 100%", "var(--xdc-shimmer) 0"]] : []),
+                ...(has("shimmer") ? [SHIMMER] : []),
                 gradient.text
                     ? [gradientCss(colors.stops, textMoves), textMoves.length > 0 ? "200% 100%" : "100% 100%", textMoves.length > 0 ? GRADIENT_POSITION : "0 0"]
                     : ["linear-gradient(var(--character-color), var(--character-color))", "100% 100%", "0 0"],
@@ -270,7 +294,7 @@ export function buildCharacterCss({ escapedUid, style, colors, fps }) {
         }
     }
 
-    if (targets.narration) {
+    if (targets.narration && colors.dialogue) {
         // Narration keeps the theme's italics color, tinted towards the character color.
         css += `
             ${mes} ${MES_TEXT_SELECTOR} :is(em, i):not(q *) {
@@ -279,7 +303,10 @@ export function buildCharacterCss({ escapedUid, style, colors, fps }) {
         `;
     }
 
-    if (targets.bubbles) {
+    if (targets.bubbles && separateBubble) {
+        css += buildSeparateBubbleCss(`${BUBBLE_SELECTOR}${uidAttr}`, style.bubble, colors, fps, variables, gradientCss);
+    }
+    else if (targets.bubbles) {
         const bubble = `${BUBBLE_SELECTOR}${uidAttr}`;
         const bubbleMoves = gradient.bubbles ? gradientMoves.filter(layer => layer.bubbles) : [];
         const bubbleGradient = bubbleMoves.length > 0 ? gradientCss(colors.bubbleStops, bubbleMoves) : "var(--character-bubble-gradient)";
@@ -301,4 +328,49 @@ export function buildCharacterCss({ escapedUid, style, colors, fps }) {
     }
 
     return { css, variables };
+}
+
+/**
+ * @param {string} selector
+ * @param {import("./schema.js").BubbleStyle} bubble
+ * @param {ResolvedColors} colors
+ * @param {number} fps
+ * @param {Map<string, string>} variables
+ * @param {(stops: import("./stops.js").ResolvedStop[], moving: Layer[], gradient: any) => string} gradientCss
+ * @returns {string}
+ */
+function buildSeparateBubbleCss(selector, bubble, colors, fps, variables, gradientCss) {
+    const { gradient } = bubble;
+    const animations = enabledLayers(bubble.animations).filter(layer => gradient.enabled || !BUBBLE_ANIMATIONS[layer.type].needsGradient);
+    const moving = animations.filter(layer => BUBBLE_ANIMATIONS[layer.type].needsGradient);
+    const pulse = animations.find(layer => layer.type === "pulse");
+    const hasShimmer = animations.some(layer => layer.type === "shimmer");
+    const shadows = enabledLayers(bubble.effects).map(bubbleShadow);
+
+    const backgrounds = [
+        ...(hasShimmer ? [BUBBLE_SHIMMER] : []),
+        ...(gradient.enabled ? [[gradientCss(colors.bubbleStops, moving, gradient), moving.length > 0 ? "200% 100%" : "100% 100%", moving.length > 0 ? GRADIENT_POSITION : "0 0"]] : []),
+    ];
+    const join = (/** @type {number} */ index) => backgrounds.map(background => background[index]).join(", ");
+    let css = `
+        ${selector} {
+            background-color: var(--character-bubble-color) !important;
+            border-color: var(--character-bubble-color) !important;
+            ${backgrounds.length > 0 ? `background-image: ${join(0)} !important; background-size: ${join(1)}; background-position: ${join(2)};` : ""}
+            ${shadows.length > 0 ? `box-shadow: ${shadows.join(", ")} !important;` : ""}
+        }
+    `;
+    if (animations.length > 0) {
+        // Hidden behind the bubble while the pulse is 0.
+        const pulseShadow = pulse && `0 0 calc(var(--xdc-pulse) * 1.2em) calc(var(--xdc-pulse) * 0.15em) ${bubbleColorCss(pulse.color)}`;
+        css += `
+            @media (prefers-reduced-motion: no-preference) {
+                ${selector} {
+                    animation: ${animations.map(layer => animationCss(layer, fps, variables)).join(", ")};
+                    ${pulseShadow ? `box-shadow: ${[...shadows, pulseShadow].join(", ")} !important;` : ""}
+                }
+            }
+        `;
+    }
+    return css;
 }

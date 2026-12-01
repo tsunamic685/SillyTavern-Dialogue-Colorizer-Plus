@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { ExColor } from "../src/lib/ExColor.js";
 import { createDefaultStyle, isDefaultStyle, sanitizeStyle } from "../src/style/schema.js";
 import { evenlyBandedStops, evenlySpacedStops, sanitizeStops, toBands, toCssGradient } from "../src/style/stops.js";
-import { resolveColors, resolveGradientStops } from "../src/style/resolve.js";
+import { createSeparateBubble, resolveColors, resolveGradientStops } from "../src/style/resolve.js";
 import { ensureContrast } from "../src/style/colors.js";
 import { buildCharacterCss, buildSharedCss, curveTiming, flickerCurve, getCycle } from "../src/style/css.js";
-import { ANIMATIONS, createLayer, EFFECTS, MAX_LAYERS, sanitizeLayers } from "../src/style/layers.js";
+import { ANIMATIONS, BUBBLE_ANIMATIONS, BUBBLE_EFFECTS, createLayer, EFFECTS, MAX_LAYERS, sanitizeLayers } from "../src/style/layers.js";
 
 const palette = { primary: ExColor.fromHex("#88ccff"), secondaries: [ExColor.fromHex("#ff8888"), ExColor.fromHex("#88ff88")] };
 const getPalette = async () => palette;
@@ -227,3 +227,69 @@ test("styles of the first alpha are converted", () => {
     assert.deepEqual(sanitizeStyle(style), style);
     assert.deepEqual(sanitizeStyle({ animation: { style: "none" }, effects: { glow: 0, bold: false } }), createDefaultStyle());
 });
+
+test("separating bubbles doesn't change how they look", async () => {
+    const colorsOf = async (style) => {
+        const { bubble, bubbleStops } = await resolveColors(style, { getPalette });
+        return [bubble, ...bubbleStops.map(stop => stop.color)].map(color => Object.values(color.toRgb()).slice(0, 3));
+    };
+    for (const color of [{ source: "avatar", custom: "#123456" }, { source: "custom", custom: "#55aaff" }]) {
+        for (const source of ["hue", "avatar", "custom"]) {
+            for (const banded of [false, true]) {
+                const style = createDefaultStyle();
+                style.color = color;
+                style.targets.bubbles = true;
+                Object.assign(style.gradient, { bubbles: true, source, banded, count: 3 });
+                style.animations = [createLayer(ANIMATIONS, "pan", { bubbles: true, speed: 3 }), createLayer(ANIMATIONS, "flow"), createLayer(ANIMATIONS, "hue")];
+                const separate = sanitizeStyle({ ...style, bubble: createSeparateBubble(style) });
+                assert.ok(separate.bubble.separate && separate.bubble.gradient.enabled);
+                assert.deepEqual(separate.bubble.animations, [{ type: "pan", enabled: true, speed: 6 }]);
+                const [a, b] = [await colorsOf(style), await colorsOf(separate)];
+                assert.equal(a.length, b.length);
+                a.forEach((rgb, i) => rgb.forEach((channel, j) => assert.ok(Math.abs(channel - b[i][j]) <= 2, `${color.source} ${source}: ${a} / ${b}`)));
+                const animation = css => css.slice(css.indexOf(".bubblechat")).match(/animation: (xdc-[^;]+);/)[1];
+                const cssOf = async (style) => buildCharacterCss({ escapedUid: "a", style, colors: await resolveColors(style, { getPalette }), fps: 15 }).css;
+                assert.equal(animation(await cssOf(style)), animation(await cssOf(separate)));
+            }
+        }
+    }
+});
+
+test("separate bubbles are independent of the text", async () => {
+    const separate = style => {
+        style.targets.bubbles = true;
+        Object.assign(style.bubble, {
+            separate: true, color: { source: "custom", custom: "#203040" },
+            animations: ["flow", "shimmer", "pulse"].map(type => createLayer(BUBBLE_ANIMATIONS, type)),
+            effects: ["glow", "outline", "shadow"].map(type => createLayer(BUBBLE_EFFECTS, type)),
+        });
+        style.bubble.gradient.enabled = true;
+    };
+    const { css } = await build(separate);
+    assert.match(css, /--character-color: #88ccff/);
+    assert.match(css, /--character-bubble-color: #203040/);
+    const bubble = css.slice(css.indexOf(".bubblechat"));
+    assert.ok(!css.slice(0, css.indexOf(".bubblechat")).includes("animation:"));
+    assert.match(bubble, /animation: xdc-flow [^,]+, xdc-shimmer [^,]+, xdc-pulse /);
+    assert.equal(bubble.match(/box-shadow: ([^;]+) !important/)[1], "0 0 8px var(--character-bubble-color), inset 0 0 0 1px #ffffff, 2px 3px 6px #000000");
+    assert.match(bubble, /background-position: var\(--xdc-shimmer\) 0, calc/);
+
+    // Text that isn't colored doesn't turn off bubbles, and the other way around.
+    const off = await build(style => { separate(style); style.color.source = "none"; });
+    assert.ok(!off.css.includes("--character-color:") && !off.css.includes(" q {") && off.css.includes("#203040"));
+    assert.ok(!(await build(style => { separate(style); style.targets.bubbles = false; })).css.includes(".bubblechat"));
+    const none = createDefaultStyle();
+    none.color.source = "none";
+    none.targets.bubbles = true;
+    assert.equal(await resolveColors(none, { getPalette }), null);
+});
+
+test("bubble layers have valid defaults", () => {
+    for (const definitions of [BUBBLE_EFFECTS, BUBBLE_ANIMATIONS]) {
+        for (const type of Object.keys(definitions)) {
+            const layer = createLayer(definitions, type);
+            assert.deepEqual(sanitizeLayers(definitions, [layer]), [layer]);
+        }
+    }
+});
+

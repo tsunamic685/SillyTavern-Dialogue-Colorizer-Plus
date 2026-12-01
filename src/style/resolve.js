@@ -1,5 +1,7 @@
 import { ExColor } from "../lib/ExColor.js";
-import { ColorSource, DEFAULT_COLOR_HEX, GradientSource } from "./constants.js";
+import { BUBBLE_DURATION_FACTOR, ColorSource, DEFAULT_COLOR_HEX, GradientSource } from "./constants.js";
+import { BUBBLE_ANIMATIONS, createLayer } from "./layers.js";
+import { createDefaultBubble } from "./schema.js";
 import { ensureContrast, shiftHue, withLightness } from "./colors.js";
 import { DIALOGUE_COLOR_STOP, evenlyBandedStops, evenlySpacedStops } from "./stops.js";
 
@@ -19,7 +21,7 @@ import { DIALOGUE_COLOR_STOP, evenlyBandedStops, evenlySpacedStops } from "./sto
 
 /**
  * @typedef {object} ResolvedColors
- * @property {ExColor} dialogue Text color.
+ * @property {ExColor?} dialogue Text color; `null` if the text isn't colored.
  * @property {ResolvedStop[]} stops Text gradient.
  * @property {ExColor} bubble Bubble color.
  * @property {ResolvedStop[]} bubbleStops Bubble gradient.
@@ -28,7 +30,7 @@ import { DIALOGUE_COLOR_STOP, evenlyBandedStops, evenlySpacedStops } from "./sto
 /**
  * The dialogue color before any readability adjustment.
  *
- * @param {CharacterStyle} style
+ * @param {Pick<CharacterStyle, "color">} style A style, or the `bubble` of one.
  * @param {PaletteGetter} getPalette
  * @returns {Promise<ExColor?>} `null` if the character isn't colored.
  */
@@ -46,7 +48,7 @@ export async function resolveDialogueColor(style, getPalette) {
 /**
  * The stops the style's gradient uses. Stops may still refer to the dialogue color.
  *
- * @param {CharacterStyle} style
+ * @param {{ gradient: Pick<CharacterStyle["gradient"], "source" | "hueShift" | "count" | "stops" | "banded"> }} style
  * @param {ExColor} dialogue
  * @param {PaletteGetter} getPalette
  * @returns {Promise<GradientStop[]>} At least two stops.
@@ -70,32 +72,90 @@ export async function resolveGradientStops(style, dialogue, getPalette) {
 }
 
 /**
+ * @param {GradientStop[]} stops
+ * @param {ExColor} base
+ * @returns {ResolvedStop[]}
+ */
+const resolveStops = (stops, base) => stops.map(stop => ({
+    color: stop.color === DIALOGUE_COLOR_STOP ? base : ExColor.fromHex(stop.color),
+    position: stop.position,
+    opacity: stop.opacity,
+}));
+
+/**
+ * The avatar colors that bubbles use.
+ *
+ * @param {CharacterStyle} style
+ * @param {PaletteGetter} getPalette
+ * @returns {PaletteGetter}
+ */
+export const getBubblePalette = (style, getPalette) => async () => {
+    const { primary, secondaries } = await getPalette();
+    const adjust = (/** @type {ExColor} */ color) => withLightness(color, style.bubbleLightness);
+    return { primary: adjust(primary), secondaries: secondaries.map(adjust) };
+};
+
+/**
  * @param {CharacterStyle} style
  * @param {object} options
  * @param {PaletteGetter} options.getPalette
  * @param {{ background: [number, number, number], minContrast: number }?=} options.readability
- * @returns {Promise<ResolvedColors?>}
+ * @returns {Promise<ResolvedColors?>} `null` if neither text nor bubbles are colored.
  */
 export async function resolveColors(style, { getPalette, readability = null }) {
     const base = await resolveDialogueColor(style, getPalette);
-    if (!base) {
+    const { separate } = style.bubble;
+    if (!base && !(separate && style.targets.bubbles)) {
         return null;
     }
 
-    const stops = (await resolveGradientStops(style, base, getPalette)).map(stop => ({
-        color: stop.color === DIALOGUE_COLOR_STOP ? base : ExColor.fromHex(stop.color),
-        position: stop.position,
-        opacity: stop.opacity,
-    }));
+    const stops = base ? resolveStops(await resolveGradientStops(style, base, getPalette), base) : [];
     // Readability only adjusts text colors; bubbles get their own lightness.
     const readable = (/** @type {ExColor} */ color) =>
         readability ? ensureContrast(color, readability.background, readability.minContrast) : color;
-
-    return {
-        dialogue: readable(base),
+    const text = {
+        dialogue: base && readable(base),
         stops: stops.map(stop => ({ ...stop, color: readable(stop.color) })),
+    };
+
+    if (separate || !base) {
+        const bubblePalette = getBubblePalette(style, getPalette);
+        const bubble = await resolveDialogueColor(style.bubble, bubblePalette) ?? (await bubblePalette()).primary;
+        return { ...text, bubble, bubbleStops: resolveStops(await resolveGradientStops(style.bubble, bubble, bubblePalette), bubble) };
+    }
+    return {
+        ...text,
         bubble: withLightness(base, style.bubbleLightness),
         bubbleStops: stops.map(stop => ({ ...stop, color: withLightness(stop.color, style.bubbleLightness) })),
+    };
+}
+
+/**
+ * Creates separate settings for bubbles that look the same as bubbles that follow the text.
+ *
+ * @param {CharacterStyle} style
+ * @returns {import("./schema.js").BubbleStyle}
+ */
+export function createSeparateBubble(style) {
+    const toBubbleHex = (/** @type {string} */ hex) => `#${withLightness(ExColor.fromHex(hex), style.bubbleLightness).toHex()}`;
+    const { text, bubbles, ...gradient } = style.gradient;
+    return {
+        separate: true,
+        color: style.color.source === ColorSource.CUSTOM
+            ? { source: ColorSource.CUSTOM, custom: toBubbleHex(style.color.custom) }
+            : createDefaultBubble().color,
+        gradient: {
+            enabled: bubbles,
+            ...gradient,
+            stops: gradient.source === GradientSource.CUSTOM
+                ? gradient.stops.map(stop => ({ ...stop, color: stop.color === DIALOGUE_COLOR_STOP ? stop.color : toBubbleHex(stop.color) }))
+                : createDefaultBubble().gradient.stops,
+        },
+        // Bubbles that follow the text move at half speed.
+        animations: style.animations
+            .filter(layer => layer.bubbles && Object.hasOwn(BUBBLE_ANIMATIONS, layer.type))
+            .map(layer => createLayer(BUBBLE_ANIMATIONS, layer.type, { enabled: layer.enabled, speed: layer.speed * BUBBLE_DURATION_FACTOR })),
+        effects: [],
     };
 }
 

@@ -32,11 +32,11 @@ In order of complexity.
     - [ ] Decide how existing installs move over
 
 ## Requested
-Agreed, but not scheduled yet.
+Done in between the increments above, or not scheduled yet.
 
-- [ ] **Text and bubbles:** an option to separate them, so they're customized completely independently (colors, gradient, animations, effects)
-- [ ] **Reset:** ask for confirmation first, with a clear warning that all work on that character is reset
-- [ ] **Gradient editor:** show clearly when a button is selected
+- [x] **Text and bubbles:** an option to separate them, so they're customized completely independently (colors, gradient, animations, effects)
+- [x] **Reset:** ask for confirmation first, with a clear warning that all work on that character is reset
+- [x] **Gradient editor:** show clearly what's selected
 - [ ] **Shimmering stars:** an effect like a starry night sky moving through the text
 
 After the dialogue features are complete:

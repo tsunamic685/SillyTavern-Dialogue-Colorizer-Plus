@@ -79,11 +79,12 @@ function sampleGradient(sortedStops, position, dialogueHex) {
  * @param {string} options.id
  * @param {(stops: GradientStop[]) => void} options.onChange Called with sorted stops whenever the user edits them.
  * @param {string=} options.dialogueColorHex Color shown for "Dialogue Color" stops.
+ * @param {string=} options.dialogueLabel What "Dialogue Color" stops are called.
  * @param {number=} options.minStops
  * @param {number=} options.maxStops
  * @returns {GradientEditor}
  */
-export function createGradientEditor({ id, onChange, dialogueColorHex = "#e18a24", minStops = 2, maxStops = 10 }) {
+export function createGradientEditor({ id, onChange, dialogueColorHex = "#e18a24", dialogueLabel = "Dialogue color", minStops = 2, maxStops = 10 }) {
     /** @type {GradientStop[]} Unsorted, so the selected index stays stable while dragging. */
     let stops = [];
     let selectedIndex = 0;
@@ -113,8 +114,8 @@ export function createGradientEditor({ id, onChange, dialogueColorHex = "#e18a24
     // Selected stop controls
     const typeSelect = document.createElement('select');
     typeSelect.className = "dc-ge-type";
-    typeSelect.title = "'Dialogue Color' follows this character's dialogue color, even if that comes from the avatar.";
-    for (const [value, text] of [["custom", "Custom color"], [DIALOGUE_COLOR_STOP, "Dialogue color"]]) {
+    typeSelect.title = `'${dialogueLabel}' follows that color, even if it comes from the avatar.`;
+    for (const [value, text] of [["custom", "Custom color"], [DIALOGUE_COLOR_STOP, dialogueLabel]]) {
         const option = document.createElement('option');
         option.value = value;
         option.textContent = text;
@@ -163,7 +164,10 @@ export function createGradientEditor({ id, onChange, dialogueColorHex = "#e18a24
     hint.className = "dc-hint";
     hint.textContent = "Click the bar to add a color, drag markers to move them.";
 
-    element.append(barWrap, controls, actions, hint);
+    const selectedLabel = document.createElement('div');
+    selectedLabel.className = "dc-ge-selected-label";
+
+    element.append(barWrap, selectedLabel, controls, actions, hint);
 
     // Events
     for (const target of [bar, track]) {
@@ -261,11 +265,13 @@ export function createGradientEditor({ id, onChange, dialogueColorHex = "#e18a24
 
     function render() {
         const sorted = getSortedStops();
+        const order = [...stops].sort((a, b) => a.position - b.position);
         barFill.style.backgroundImage = toPreviewCss(sorted, dialogueHex, banded);
 
         track.replaceChildren(...stops.map((stop, index) => createMarker(stop, index)));
 
         const selected = stops[selectedIndex];
+        selectedLabel.textContent = selected ? `Selected: color ${order.indexOf(selected) + 1} of ${stops.length}` : "";
         controls.classList.toggle("dc-ge-disabled", !selected);
         if (selected) {
             const isDialogue = selected.color === DIALOGUE_COLOR_STOP;
@@ -297,11 +303,12 @@ export function createGradientEditor({ id, onChange, dialogueColorHex = "#e18a24
         marker.style.backgroundColor = "#" + resolveStopColor(stop, dialogueHex).toHex();
         marker.tabIndex = 0;
         marker.setAttribute("role", "slider");
-        marker.setAttribute("aria-label", stop.color === DIALOGUE_COLOR_STOP ? "Dialogue color stop" : `Color stop ${stop.color}`);
+        marker.setAttribute("aria-current", String(index === selectedIndex));
+        marker.setAttribute("aria-label", stop.color === DIALOGUE_COLOR_STOP ? `${dialogueLabel} stop` : `Color stop ${stop.color}`);
         marker.setAttribute("aria-valuemin", "0");
         marker.setAttribute("aria-valuemax", "100");
         marker.setAttribute("aria-valuenow", String(stop.position));
-        marker.title = `${stop.color === DIALOGUE_COLOR_STOP ? "Dialogue Color" : stop.color} at ${stop.position}%`;
+        marker.title = `${stop.color === DIALOGUE_COLOR_STOP ? dialogueLabel : stop.color} at ${stop.position}%`;
 
         marker.addEventListener('pointerdown', (event) => {
             event.preventDefault();
@@ -405,7 +412,12 @@ export function createGradientEditor({ id, onChange, dialogueColorHex = "#e18a24
     return {
         element,
         setStops(newStops) {
-            stops = sanitizeStops(newStops);
+            const sanitized = sanitizeStops(newStops);
+            // Its own changes come back sorted. Keeping the order means the same stop stays selected, or keeps being dragged.
+            if (JSON.stringify(sanitized) === JSON.stringify(sanitizeStops(stops))) {
+                return;
+            }
+            stops = sanitized;
             selectedIndex = clamp(selectedIndex, 0, Math.max(0, stops.length - 1));
             render();
         },

@@ -104,6 +104,37 @@ export const ANIMATIONS = {
 };
 
 /**
+ * Effects of bubbles that are customized separately. Colors can refer to the bubble's color.
+ *
+ * @type {Record<string, LayerDefinition>}
+ */
+export const BUBBLE_EFFECTS = {
+    glow: {
+        label: "Glow", description: "A soft glow around the bubble.", multiple: true,
+        params: { size: number("Size", 8, 1, 30, 1, "px"), color: color() },
+    },
+    outline: {
+        label: "Outline", description: "A line along the edge of the bubble.", multiple: true,
+        params: { size: number("Width", 1, 1, 6, 1, "px"), color: color("#ffffff") },
+    },
+    shadow: {
+        label: "Shadow", description: "A shadow next to the bubble.", multiple: true,
+        params: {
+            x: number("Right", 2, -20, 20, 1, "px"), y: number("Down", 3, -20, 20, 1, "px"),
+            blur: number("Blur", 6, 0, 30, 1, "px"), color: color("#000000"),
+        },
+    },
+};
+
+/** @type {Record<string, LayerDefinition>} */
+export const BUBBLE_ANIMATIONS = {
+    pan: { label: "Pan", description: "Slides the gradient back and forth.", needsGradient: true, params: { speed: duration(8) } },
+    flow: { label: "Flow", description: "Scrolls the gradient continuously.", needsGradient: true, params: { speed: duration(8) } },
+    shimmer: { label: "Shimmer", description: "A light band sweeps across the bubble.", params: { speed: duration(6) } },
+    pulse: { label: "Pulse", description: "Gently pulses a glow around the bubble.", params: { speed: duration(4), color: color("#ffffff") } },
+};
+
+/**
  * @param {LayerParam} param
  * @param {any} value
  */

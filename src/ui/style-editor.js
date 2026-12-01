@@ -1,11 +1,11 @@
 import { ColorSource, GradientSource, GradientType, MAX_GRADIENT_COLORS, MIN_GRADIENT_COLORS } from "../style/constants.js";
-import { ANIMATIONS, EFFECTS } from "../style/layers.js";
-import { createDefaultStyle, isDefaultStyle, stylesEqual } from "../style/schema.js";
-import { resolveDialogueColor, resolveGradientStops } from "../style/resolve.js";
+import { ANIMATIONS, BUBBLE_ANIMATIONS, BUBBLE_EFFECTS, EFFECTS } from "../style/layers.js";
+import { createDefaultBubble, createDefaultStyle, isDefaultStyle, stylesEqual } from "../style/schema.js";
+import { createSeparateBubble, getBubblePalette, resolveDialogueColor, resolveGradientStops } from "../style/resolve.js";
 import { evenlySpacedStops, DIALOGUE_COLOR_STOP } from "../style/stops.js";
 import { ExColor } from "../lib/ExColor.js";
 import { DEFAULT_COLOR_HEX } from "../style/constants.js";
-import { Popup, POPUP_TYPE } from "../st/host.js";
+import { Popup, POPUP_RESULT, POPUP_TYPE } from "../st/host.js";
 import { getCharacterInfo } from "../st/character-info.js";
 import { getAvatarPalette } from "../st/palettes.js";
 import { STCharacter } from "../st/STCharacter.js";
@@ -72,6 +72,16 @@ export function refreshOpenEditor() {
     openEditor?.refresh();
 }
 
+/**
+ * The controls that text and bubbles each have.
+ *
+ * @typedef {object} PartControls
+ * @property {{ element: HTMLElement, set: (hex: string) => void }} colorInput
+ * @property {string} colorInputId
+ * @property {HTMLElement} avatarSwatch
+ * @property {import("./gradient-editor.js").GradientEditor} gradientEditor
+ */
+
 class StyleEditor {
     #stChar;
     #services;
@@ -86,9 +96,10 @@ class StyleEditor {
     #refreshVersion = 0;
     #closed = false;
 
-    #colorInput;
-    #avatarSwatch = h("span", { class: "dc-swatch" });
-    #gradientEditor;
+    /** Which part the tabs change, if bubbles are separate. @type {"text" | "bubbles"} */
+    #part = "text";
+    /** @type {{ text: PartControls, bubbles: PartControls }} */
+    #parts;
     #badge = h("span", { class: "dc-badge" });
     #previewMessage;
     #undoButton;
@@ -107,22 +118,35 @@ class StyleEditor {
         this.#initial = structuredClone(this.#style);
         this.#aiResult.hidden = true;
 
-        const colorId = uniqueId();
-        this.#colorInput = {
-            id: colorId,
-            ...createColorInput({ label: "Color", id: colorId, onChange: (hex) => this.#change(style => style.color.custom = hex) }),
+        this.#parts = {
+            text: this.#createPartControls(style => style, "Dialogue color"),
+            bubbles: this.#createPartControls(style => style.bubble, "Bubble color"),
         };
-        this.#gradientEditor = createGradientEditor({
-            id: uniqueId(),
-            onChange: (stops) => this.#change(style => {
-                // Editing automatic colors makes them this character's own.
-                style.gradient.source = GradientSource.CUSTOM;
-                style.gradient.stops = stops;
-            }),
-        });
         this.#previewMessage = this.#createPreview();
         this.#undoButton = createButton("fa-rotate-left", "Undo changes", "Go back to how it was when you opened the editor.", () => this.#replace(this.#initial));
-        this.#resetButton = createButton("fa-eraser", "Reset", "Go back to the default: the avatar's color on dialogue, and nothing else.", () => this.#replace(createDefaultStyle()));
+        this.#resetButton = createButton("fa-eraser", "Reset", "Reset everything to the default: the avatar's color on dialogue, and nothing else. Asks first.", () => this.#reset());
+    }
+
+    /**
+     * @param {(style: CharacterStyle) => { color: CharacterStyle["color"], gradient: { source: string, stops: any } }} getPart
+     * @param {string} label
+     * @returns {PartControls}
+     */
+    #createPartControls(getPart, label) {
+        const colorInputId = uniqueId();
+        return {
+            colorInputId,
+            colorInput: createColorInput({ label, id: colorInputId, onChange: (hex) => this.#change(style => getPart(style).color.custom = hex) }),
+            avatarSwatch: h("span", { class: "dc-swatch" }),
+            gradientEditor: createGradientEditor({
+                id: uniqueId(),
+                dialogueLabel: label,
+                onChange: (stops) => this.#change(style => {
+                    // Editing automatic colors makes them this character's own.
+                    Object.assign(getPart(style).gradient, { source: GradientSource.CUSTOM, stops });
+                }),
+            }),
+        };
     }
 
     async show() {
@@ -169,14 +193,31 @@ class StyleEditor {
         this.#change(() => { });
     }
 
+    async #reset() {
+        const name = getCharacterInfo(this.#stChar).name || this.#stChar.avatarName;
+        const text = h("div", {},
+            h("p", {}, "All work on ", h("b", {}, name), "'s style will be reset to the default: colors, gradients, animations and effects, of both text and bubbles."),
+            h("p", {}, h("b", {}, "Changes made since you opened the editor can't be brought back."), " Until you close it, Undo changes still goes back to how it was when you opened it."));
+        const popup = new Popup(h("div", {}, h("h3", {}, "Reset everything?"), text), POPUP_TYPE.CONFIRM, "", {
+            okButton: "Reset everything", cancelButton: "Cancel", defaultResult: POPUP_RESULT.CANCELLED,
+        });
+        popup.dlg.classList.add("dc-reset-popup");
+        if (await popup.show() === POPUP_RESULT.AFFIRMATIVE) {
+            this.#part = "text";
+            this.#replace(createDefaultStyle());
+        }
+    }
+
     refresh() {
+        if (!this.#hasParts()) {
+            this.#part = "text";
+        }
         for (const control of this.#controls) {
             control.sync();
         }
-        for (const [element, isVisible] of this.#conditions) {
-            element.classList.toggle("displayNone", !isVisible());
-        }
-        this.#colorInput.set(this.#style.color.custom);
+        this.#updateVisibility();
+        this.#parts.text.colorInput.set(this.#style.color.custom);
+        this.#parts.bubbles.colorInput.set(this.#style.bubble.color.custom);
 
         const isDefault = isDefaultStyle(this.#style);
         this.#badge.textContent = isDefault ? "Default" : "Customized";
@@ -187,22 +228,41 @@ class StyleEditor {
         this.#refreshAutomaticColors();
     }
 
+    #updateVisibility() {
+        for (const [element, isVisible] of this.#conditions) {
+            element.classList.toggle("displayNone", !isVisible());
+        }
+    }
+
+    /** Whether text and bubbles are customized separately. */
+    #hasParts() {
+        return this.#style.targets.bubbles && this.#style.bubble.separate;
+    }
+
     /** Shows the colors that come from the avatar or are calculated. */
     async #refreshAutomaticColors() {
         const version = ++this.#refreshVersion;
         const style = structuredClone(this.#style);
         const getPalette = () => getAvatarPalette(this.#stChar);
-        const palette = await getPalette();
-        const dialogue = await resolveDialogueColor(style, getPalette) ?? ExColor.fromHex(DEFAULT_COLOR_HEX);
-        const stops = await resolveGradientStops(style, dialogue, getPalette);
+        const bubblePalette = getBubblePalette(style, getPalette);
+
+        const resolvePart = async (/** @type {CharacterStyle | import("../style/schema.js").BubbleStyle} */ part, /** @type {() => Promise<import("../style/resolve.js").AvatarPalette>} */ palette) => {
+            const color = await resolveDialogueColor(part, palette) ?? ExColor.fromHex(DEFAULT_COLOR_HEX);
+            return { color, primary: (await palette()).primary, stops: await resolveGradientStops(part, color, palette) };
+        };
+        const resolved = { text: await resolvePart(style, getPalette), bubbles: await resolvePart(style.bubble, bubblePalette) };
         if (version !== this.#refreshVersion) {
             return;
         }
-        this.#avatarSwatch.style.backgroundColor = `#${palette.primary.toHex()}`;
-        this.#avatarSwatch.title = `#${palette.primary.toHex()}`;
-        this.#gradientEditor.setDialogueColor(`#${dialogue.toHex()}`);
-        this.#gradientEditor.setBanded(style.gradient.banded);
-        this.#gradientEditor.setStops(stops);
+        for (const part of /** @type {const} */ (["text", "bubbles"])) {
+            const { color, primary, stops } = resolved[part];
+            const { avatarSwatch, gradientEditor } = this.#parts[part];
+            avatarSwatch.style.backgroundColor = `#${primary.toHex()}`;
+            avatarSwatch.title = `#${primary.toHex()}`;
+            gradientEditor.setDialogueColor(`#${color.toHex()}`);
+            gradientEditor.setBanded((part === "text" ? style : style.bubble).gradient.banded);
+            gradientEditor.setStops(stops);
+        }
     }
 
     //#endregion State
@@ -269,6 +329,7 @@ class StyleEditor {
                 button.tabIndex = id === selected ? 0 : -1;
                 panel.hidden = id !== selected;
             }
+            this.#updateVisibility();
         };
         for (const [id, icon, text, panel] of tabs) {
             const buttonId = uniqueId();
@@ -303,7 +364,34 @@ class StyleEditor {
                 h("div", { class: "dc-button-row dc-editor-actions" }, this.#createCopySelect(), this.#undoButton, this.#resetButton)),
             h("div", { class: "dc-preview" }, this.#previewMessage),
             tabList,
+            this.#when(this.#createPartSwitch(), () => this.#hasParts() && lastTab !== "ai"),
             ...tabs.map(([, , , panel]) => panel));
+    }
+
+    #createPartSwitch() {
+        const create = (/** @type {"text" | "bubbles"} */ part, /** @type {string} */ icon, /** @type {string} */ label) => {
+            const button = h("button", { type: "button", class: "dc-part" }, h("i", { class: `fa-solid ${icon}` }), h("span", {}, label));
+            button.addEventListener("click", () => {
+                this.#part = part;
+                this.refresh();
+            });
+            this.#controls.push({ element: button, sync: () => button.setAttribute("aria-pressed", String(this.#part === part)) });
+            return button;
+        };
+        return h("div", { class: "dc-parts", role: "group", "aria-label": "Part to customize" },
+            create("text", "fa-font", "Text"), create("bubbles", "fa-comment", "Bubbles"));
+    }
+
+    /**
+     * The contents of a tab, for each part.
+     *
+     * @param {Node[]} text
+     * @param {Node[]} bubbles
+     */
+    #partPanel(text, bubbles) {
+        return this.#panel(
+            this.#when(h("div", { class: "dc-group-body" }, ...text), () => this.#part === "text"),
+            this.#when(h("div", { class: "dc-group-body" }, ...bubbles), () => this.#part === "bubbles"));
     }
 
     /** Without global settings, this is how a look is reused. */
@@ -345,20 +433,33 @@ class StyleEditor {
     }
 
     #createColorTab() {
-        const isColored = () => this.#style.color.source !== ColorSource.NONE;
+        const { text, bubbles } = this.#parts;
         const target = (/** @type {keyof CharacterStyle["targets"]} */ key, /** @type {string} */ label, /** @type {string} */ title) =>
             this.#add(createCheckbox({ label, title, chip: true, ...this.#bind(s => s.targets[key], (s, v) => s.targets[key] = v) }));
+        const separateCheckbox = () => this.#add(createCheckbox({
+            label: "Customize bubbles separately", title: "Bubbles get their own colors, gradient, animations and effects, independent of the text.",
+            get: () => this.#style.bubble.separate, set: (value) => this.#setSeparate(value),
+        }));
+        const lightness = () => this.#add(createRange({
+            label: "Bubble lightness", title: "0% is black, 100% is white.",
+            min: 0, max: 1, step: 0.01, format: v => `${Math.round(v * 100)}%`, ...this.#bind(s => s.bubbleLightness, (s, v) => s.bubbleLightness = v),
+        }));
+        const bubbleStyleWarning = () => this.#when(this.#warning("Bubbles only show in chats with the ", h("b", {}, "Bubbles"), " chat style (User Settings → Chat Style)."),
+            () => this.#style.targets.bubbles && !document.body.classList.contains("bubblechat"));
+        const usesBubbleLightness = () => this.#style.bubble.color.source === ColorSource.AVATAR
+            || (this.#style.bubble.gradient.enabled && this.#style.bubble.gradient.source === GradientSource.AVATAR);
 
-        return this.#panel(
+        return this.#partPanel([
             this.#add(createSelect({
                 label: "Color", title: "Where the dialogue color comes from.",
                 options: [[ColorSource.AVATAR, "From avatar"], [ColorSource.CUSTOM, "Custom color"], [ColorSource.NONE, "Theme colors (off)"]],
                 get: () => this.#style.color.source,
                 set: (value) => this.#changeColorSource(value),
             })),
-            this.#when(createRow("Avatar color", "The color picked from the avatar.", "", this.#avatarSwatch), () => this.#style.color.source === ColorSource.AVATAR),
-            this.#when(createRow("Custom color", "", this.#colorInput.id, this.#colorInput.element), () => this.#style.color.source === ColorSource.CUSTOM),
-            this.#when(this.#warning("This character isn't colored, so nothing else here has an effect."), () => !isColored()),
+            this.#when(createRow("Avatar color", "The color picked from the avatar.", "", text.avatarSwatch), () => this.#style.color.source === ColorSource.AVATAR),
+            this.#when(createRow("Custom color", "", text.colorInputId, text.colorInput.element), () => this.#style.color.source === ColorSource.CUSTOM),
+            this.#when(this.#warning("This character isn't colored, so nothing else here has an effect."), () => this.#style.color.source === ColorSource.NONE && !this.#hasParts()),
+            this.#when(this.#warning("The text isn't colored, so nothing else here has an effect. Bubbles still do."), () => this.#style.color.source === ColorSource.NONE && this.#hasParts()),
             h("div", { class: "dc-row" }, h("label", {}, "Apply to"), h("div", { class: "dc-chips" },
                 target("dialogue", "Dialogue", "Text in quotation marks."),
                 target("names", "Name", "The name above each message."),
@@ -368,13 +469,34 @@ class StyleEditor {
                 label: "Narration tint", title: "How much of the character's color is mixed into narration. 0% keeps your theme's italics color.",
                 min: 0, max: 100, step: 5, format: v => `${v}%`, ...this.#bind(s => s.narrationStrength, (s, v) => s.narrationStrength = v),
             })), () => this.#style.targets.narration),
-            this.#when(this.#add(createRange({
-                label: "Bubble lightness", title: "0% is black, 100% is white.",
-                min: 0, max: 1, step: 0.01, format: v => `${Math.round(v * 100)}%`, ...this.#bind(s => s.bubbleLightness, (s, v) => s.bubbleLightness = v),
-            })), () => this.#style.targets.bubbles),
-            this.#when(this.#warning("Bubbles only show in chats with the ", h("b", {}, "Bubbles"), " chat style (User Settings → Chat Style)."),
-                () => this.#style.targets.bubbles && !document.body.classList.contains("bubblechat")),
-        );
+            this.#when(lightness(), () => this.#style.targets.bubbles && !this.#style.bubble.separate),
+            this.#when(separateCheckbox(), () => this.#style.targets.bubbles),
+            bubbleStyleWarning(),
+        ], [
+            this.#add(createSelect({
+                label: "Color", title: "Where the bubble color comes from.",
+                options: [[ColorSource.AVATAR, "From avatar"], [ColorSource.CUSTOM, "Custom color"]],
+                ...this.#bind(s => s.bubble.color.source, (s, v) => s.bubble.color.source = v),
+            })),
+            this.#when(createRow("Avatar color", "The color picked from the avatar, with the bubble lightness.", "", bubbles.avatarSwatch), () => this.#style.bubble.color.source === ColorSource.AVATAR),
+            this.#when(createRow("Custom color", "", bubbles.colorInputId, bubbles.colorInput.element), () => this.#style.bubble.color.source === ColorSource.CUSTOM),
+            this.#when(lightness(), usesBubbleLightness),
+            separateCheckbox(),
+            bubbleStyleWarning(),
+        ]);
+    }
+
+    /** @param {boolean} separate */
+    #setSeparate(separate) {
+        this.#part = separate ? "bubbles" : "text";
+        this.#change(style => {
+            // Starts out looking the same. Earlier separate settings are kept, though.
+            const isUntouched = JSON.stringify({ ...style.bubble, separate: false }) === JSON.stringify(createDefaultBubble());
+            if (separate && isUntouched) {
+                style.bubble = createSeparateBubble(style);
+            }
+            style.bubble.separate = separate;
+        });
     }
 
     /** @param {string} source */
@@ -389,79 +511,111 @@ class StyleEditor {
     }
 
     #createGradientTab() {
-        const gradient = () => this.#style.gradient;
-        const isUsed = () => gradient().text || gradient().bubbles;
-        const isAutomatic = () => gradient().source !== GradientSource.CUSTOM;
+        const textGradient = () => this.#style.gradient;
+        const bubbleGradient = () => this.#style.bubble.gradient;
+        const isTextUsed = () => textGradient().text || (textGradient().bubbles && !this.#hasParts());
 
-        const options = h("div", { class: "dc-group-body" },
+        return this.#partPanel([
+            h("div", { class: "dc-row" }, h("label", {}, "Use for"), h("div", { class: "dc-chips" },
+                this.#add(createCheckbox({ label: "Text", title: "Colored dialogue and names.", chip: true, ...this.#bind(s => s.gradient.text, (s, v) => s.gradient.text = v) })),
+                this.#when(this.#add(createCheckbox({ label: "Bubbles", title: "Message backgrounds.", chip: true, ...this.#bind(s => s.gradient.bubbles, (s, v) => s.gradient.bubbles = v) })),
+                    () => !this.#hasParts()))),
+            this.#when(this.#warning("Turn on ", h("b", {}, "Color → Bubbles"), " to see bubble gradients."), () => textGradient().bubbles && !this.#style.targets.bubbles),
+            this.#when(this.#hint("Choose where to use a gradient to set it up."), () => !isTextUsed()),
+            this.#when(this.#createGradientOptions(style => style.gradient, this.#parts.text, "the dialogue color"), isTextUsed),
+        ], [
+            h("div", { class: "dc-row" }, h("label", {}, "Use for"), h("div", { class: "dc-chips" },
+                this.#add(createCheckbox({ label: "Bubbles", title: "Message backgrounds.", chip: true, ...this.#bind(s => s.bubble.gradient.enabled, (s, v) => s.bubble.gradient.enabled = v) })))),
+            this.#when(this.#hint("Turn on the gradient to set it up."), () => !bubbleGradient().enabled),
+            this.#when(this.#createGradientOptions(style => style.bubble.gradient, this.#parts.bubbles, "the bubble color"), () => bubbleGradient().enabled),
+        ]);
+    }
+
+    /**
+     * @param {(style: CharacterStyle) => Omit<CharacterStyle["gradient"], "text" | "bubbles">} getGradient
+     * @param {PartControls} controls
+     * @param {string} baseColor
+     */
+    #createGradientOptions(getGradient, controls, baseColor) {
+        const gradient = () => getGradient(this.#style);
+        const isAutomatic = () => gradient().source !== GradientSource.CUSTOM;
+        return h("div", { class: "dc-group-body" },
             this.#add(createSelect({
                 label: "Colors", options: [[GradientSource.HUE, "Shift the hue"], [GradientSource.AVATAR, "From avatar"], [GradientSource.CUSTOM, "Custom"]],
-                ...this.#bind(s => s.gradient.source, (s, v) => s.gradient.source = v),
+                ...this.#bind(s => getGradient(s).source, (s, v) => getGradient(s).source = v),
             })),
             this.#when(this.#add(createRange({
                 label: "Hue shift", title: "How far to rotate the hue for each following color.",
-                min: -180, max: 180, step: 5, format: v => `${v > 0 ? "+" : ""}${v}°`, ...this.#bind(s => s.gradient.hueShift, (s, v) => s.gradient.hueShift = v),
+                min: -180, max: 180, step: 5, format: v => `${v > 0 ? "+" : ""}${v}°`, ...this.#bind(s => getGradient(s).hueShift, (s, v) => getGradient(s).hueShift = v),
             })), isAutomatic),
             this.#when(this.#hint("Avatars without other distinct colors use this hue shift instead."), () => gradient().source === GradientSource.AVATAR),
             this.#when(this.#add(createRange({
-                label: "Color count", title: "How many colors automatic gradients use, including the dialogue color.",
-                min: MIN_GRADIENT_COLORS, max: MAX_GRADIENT_COLORS, step: 1, format: String, ...this.#bind(s => s.gradient.count, (s, v) => s.gradient.count = v),
+                label: "Color count", title: `How many colors automatic gradients use, including ${baseColor}.`,
+                min: MIN_GRADIENT_COLORS, max: MAX_GRADIENT_COLORS, step: 1, format: String, ...this.#bind(s => getGradient(s).count, (s, v) => getGradient(s).count = v),
             })), isAutomatic),
-            this.#gradientEditor.element,
+            controls.gradientEditor.element,
             this.#when(this.#hint("These colors are automatic. Editing them switches to a custom gradient."), isAutomatic),
             this.#add(createCheckbox({
                 label: "Color bands (no transitions)", title: "Shows the colors as solid bands instead of blending them.",
-                ...this.#bind(s => s.gradient.banded, (s, v) => s.gradient.banded = v),
+                ...this.#bind(s => getGradient(s).banded, (s, v) => getGradient(s).banded = v),
             })),
             this.#add(createSelect({
                 label: "Shape", options: [[GradientType.LINEAR, "Linear"], [GradientType.RADIAL, "Radial (from center)"], [GradientType.CONIC, "Conic (around center)"]],
-                ...this.#bind(s => s.gradient.type, (s, v) => s.gradient.type = v),
+                ...this.#bind(s => getGradient(s).type, (s, v) => getGradient(s).type = v),
             })),
             this.#when(this.#add(createRange({
                 label: "Angle", title: "Linear: the direction (90° is left to right). Conic: where the first color starts.",
-                min: 0, max: 360, step: 5, format: v => `${v}°`, ...this.#bind(s => s.gradient.angle, (s, v) => s.gradient.angle = v),
+                min: 0, max: 360, step: 5, format: v => `${v}°`, ...this.#bind(s => getGradient(s).angle, (s, v) => getGradient(s).angle = v),
             })), () => gradient().type !== GradientType.RADIAL),
-        );
-        return this.#panel(
-            h("div", { class: "dc-row" }, h("label", {}, "Use for"), h("div", { class: "dc-chips" },
-                this.#add(createCheckbox({ label: "Text", title: "Colored dialogue and names.", chip: true, ...this.#bind(s => s.gradient.text, (s, v) => s.gradient.text = v) })),
-                this.#add(createCheckbox({ label: "Bubbles", title: "Message backgrounds.", chip: true, ...this.#bind(s => s.gradient.bubbles, (s, v) => s.gradient.bubbles = v) })))),
-            this.#when(this.#warning("Turn on ", h("b", {}, "Color → Bubbles"), " to see bubble gradients."), () => gradient().bubbles && !this.#style.targets.bubbles),
-            this.#when(this.#hint("Choose where to use a gradient to set it up."), () => !isUsed()),
-            this.#when(options, isUsed),
         );
     }
 
     #createAnimationTab() {
-        return this.#panel(
+        const hint = () => this.#hint("Turned off if your system asks for reduced motion. The frame rate limit is in Extensions → Dialogue Colorizer.");
+        return this.#partPanel([
             this.#add(createLayerList({
                 noun: "animation", definitions: ANIMATIONS, get: () => this.#style.animations,
                 change: update => this.#change(style => update(style.animations)),
                 getWarning: layer => this.#getAnimationWarning(layer),
+                isParamHidden: key => key === "bubbles" && this.#hasParts(),
             })),
-            this.#hint("Turned off if your system asks for reduced motion. The frame rate limit is in Extensions → Dialogue Colorizer."),
-        );
+            hint(),
+        ], [
+            this.#add(createLayerList({
+                noun: "animation", definitions: BUBBLE_ANIMATIONS, dialogueLabel: "Bubble color", get: () => this.#style.bubble.animations,
+                change: update => this.#change(style => update(style.bubble.animations)),
+                getWarning: layer => BUBBLE_ANIMATIONS[layer.type].needsGradient && !this.#style.bubble.gradient.enabled
+                    ? "This moves a gradient. Turn on Gradient → Bubbles to see it."
+                    : null,
+            })),
+            hint(),
+        ]);
     }
 
     /** @param {import("../style/layers.js").Layer} layer */
     #getAnimationWarning(layer) {
         const { gradient, targets } = this.#style;
         const needsGradient = ANIMATIONS[layer.type].needsGradient;
-        if (needsGradient && !gradient.text && !(layer.bubbles && gradient.bubbles)) {
+        const forBubbles = layer.bubbles && !this.#hasParts();
+        if (needsGradient && !gradient.text && !(forBubbles && gradient.bubbles)) {
             return "This moves a gradient. Turn on Gradient → Text to see it.";
         }
-        if (needsGradient && layer.bubbles && !(gradient.bubbles && targets.bubbles)) {
+        if (needsGradient && forBubbles && !(gradient.bubbles && targets.bubbles)) {
             return "To see it on bubbles, turn on Gradient → Bubbles and Color → Bubbles.";
         }
         return null;
     }
 
     #createEffectsTab() {
-        return this.#panel(this.#add(createLayerList({
+        return this.#partPanel([this.#add(createLayerList({
             noun: "effect", definitions: EFFECTS, get: () => this.#style.effects,
             change: update => this.#change(style => update(style.effects)),
             getWarning: () => null,
-        })));
+        }))], [this.#add(createLayerList({
+            noun: "effect", definitions: BUBBLE_EFFECTS, dialogueLabel: "Bubble color", get: () => this.#style.bubble.effects,
+            change: update => this.#change(style => update(style.bubble.effects)),
+            getWarning: () => null,
+        }))]);
     }
 
     #createAiTab() {
