@@ -13,7 +13,7 @@ import { getThemeChatBackgroundRgb } from "./theme.js";
 /** Keeps the page's per-character styles up to date. */
 export class StyleSheets {
     #store;
-    /** @type {Map<string, { element: HTMLStyleElement, version: number, getCharacters: () => (STCharacter?)[] }>} */
+    /** @type {Map<string, { element: HTMLStyleElement, version: number, animated: boolean, getCharacters: () => (STCharacter?)[] }>} */
     #sheets = new Map();
     /** @type {Map<string, ReturnType<typeof setTimeout>>} */
     #scheduled = new Map();
@@ -41,7 +41,12 @@ export class StyleSheets {
         const element = document.createElement("style");
         element.id = id;
         document.body.appendChild(element);
-        this.#sheets.set(type, { element, version: 0, getCharacters });
+        this.#sheets.set(type, { element, version: 0, animated: false, getCharacters });
+    }
+
+    /** Whether any styled character is animated. */
+    get hasAnimations() {
+        return [...this.#sheets.values()].some(sheet => sheet.animated);
     }
 
     /**
@@ -72,6 +77,10 @@ export class StyleSheets {
         const css = this.#store.core.enabled ? await this.#build(sheet.getCharacters()) : "";
         if (version === sheet.version) {
             sheet.element.textContent = css;
+            sheet.animated = css.includes("animation: xdc-");
+            if (sheet.animated) {
+                alignAnimations(document);
+            }
         }
     }
 
@@ -117,19 +126,48 @@ export class StyleSheets {
 }
 
 /**
- * Aligns an animation to the document's timeline. Otherwise messages added at different times would change on different
+ * Aligns animations to the document's timeline. Otherwise messages added at different times would change on different
  * frames, and together still make the browser redraw at the full frame rate.
- * Also keeps animations from restarting when a message is re-rendered, like while streaming.
  *
- * @param {AnimationEvent} event
+ * @param {Document | Element} root
  */
-export function alignAnimationStart(event) {
-    if (!event.animationName.startsWith("xdc-") || !(event.target instanceof Element)) {
-        return;
-    }
-    for (const animation of event.target.getAnimations()) {
-        if (animation instanceof CSSAnimation && animation.animationName === event.animationName) {
+export function alignAnimations(root) {
+    const animations = root instanceof Document ? root.getAnimations() : root.getAnimations({ subtree: true });
+    for (const animation of animations) {
+        if (animation instanceof CSSAnimation && animation.animationName.startsWith("xdc-") && animation.startTime !== 0) {
             animation.startTime = 0;
         }
     }
+}
+
+/**
+ * Keeps animations aligned when messages change. While streaming, SillyTavern replaces all content of a message with
+ * every token, which starts its animations from the beginning. Observers run before the next frame is drawn, unlike
+ * `animationstart` events, so the start is never visible.
+ *
+ * @param {StyleSheets} styleSheets
+ */
+export function keepAnimationsAligned(styleSheets) {
+    const chat = document.getElementById("chat");
+    if (chat) {
+        new MutationObserver((mutations) => {
+            if (!styleSheets.hasAnimations) {
+                return;
+            }
+            const changed = new Set(mutations.filter(mutation => mutation.addedNodes.length > 0).map(mutation => mutation.target));
+            for (const target of changed) {
+                // Timers and other small parts of a message change constantly too, and aren't animated.
+                if (target === chat || (target instanceof Element && target.closest(".mes_text, .name_text"))) {
+                    alignAnimations(/** @type {Element} */ (target));
+                }
+            }
+        }).observe(chat, { childList: true, subtree: true });
+    }
+
+    // Anything else that starts an animation, like the preview in the editor.
+    document.addEventListener("animationstart", (event) => {
+        if (event.animationName.startsWith("xdc-") && event.target instanceof Element) {
+            alignAnimations(event.target);
+        }
+    });
 }

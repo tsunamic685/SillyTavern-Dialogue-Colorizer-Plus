@@ -241,6 +241,11 @@ export function buildCharacterCss({ escapedUid, style, colors, fps }) {
                     -webkit-text-fill-color: transparent;
                     text-shadow: none;
                 }
+                /* SillyTavern's stream fade-in changes the opacity of words. Except in Firefox, clipped backgrounds don't
+                   include text that isn't opaque, so words would be invisible until they've faded in. */
+                @supports not (-moz-appearance: none) {
+                    ${textSelectors.map(selector => `${selector} .text_segment`).join(",\n")} { animation: none; }
+                }
             `;
         }
 

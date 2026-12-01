@@ -19,10 +19,12 @@ In order of complexity.
 
 1. [x] **Color banding:** gradients without transitions between colors
 2. [x] **Effects:** additional effects that can be stacked on top of each other: neon, outline, shadow, underline, letter spacing and flicker. Animations can be combined too.
-3. [ ] **Fonts:** a font picker for Google Fonts
+3. [ ] **Fonts:** a font picker for Google Fonts, and for fonts installed on the device
+    - [ ] Every font has a fallback. Installed fonts may be missing on other devices, or for people a style is shared with, so they need a fallback that's available everywhere, like a similar Google font. The editor shows when a font is missing.
 4. [ ] **AI expansion:** anything the user can do in the editor, an AI can do when given a prompt
     - [ ] Designs full styles: colors, gradient, font, effects and animation
     - [ ] Revises styles from instructions like "make it colder and spookier"
+    - [ ] Copes better with small models, which often ignore the format: keep to the requested number of colors, and retry
 5. [ ] **Separate project:** potentially leave the fork under a new name, as it does more than colorize dialogue
     - [ ] Decide on it, and on a name (e.g. "Dialogue Styles"; check that it isn't taken)
     - [ ] Credit the original creators (XanadusWorks, ZeroFata) and keep the MIT license notices
@@ -32,7 +34,7 @@ In order of complexity.
 ## Requested
 Agreed, but not scheduled yet.
 
-- [ ] **Text and bubbles:** customize them separately
+- [ ] **Text and bubbles:** an option to separate them, so they're customized completely independently (colors, gradient, animations, effects)
 - [ ] **Reset:** ask for confirmation first, with a clear warning that all work on that character is reset
 - [ ] **Gradient editor:** show clearly when a button is selected
 - [ ] **Shimmering stars:** an effect like a starry night sky moving through the text
@@ -42,10 +44,11 @@ After the dialogue features are complete:
 - [ ] **Theme editor:** CSS styling and themes, also with an AI rewrite feature
 
 ## Before leaving alpha
-- [ ] Test streaming, with a local LLM
-- [ ] Test group chats
+- [x] Test streaming with a local LLM: replies, swipes, continue, regenerate, stop and group chats, with and without stream fade-in
+- [x] Test group chats with two characters
 - [ ] Test renaming, duplicating and deleting real characters and personas
-- [ ] Test a real AI connection
+- [x] Test AI suggestions with a real connection (a 0.6B local model)
+- [ ] Test AI suggestions with a larger model
 - [ ] Check the GPU usage of animations, with a blurred theme in Firefox
 - [ ] Check the editor more fully in Firefox and on a phone, with light themes and the Bubbles chat style
 - [ ] Migrate a copy of real version 1 settings, and go back to `legacy`
@@ -57,7 +60,7 @@ Suggested, not agreed yet.
 - **Presets:** save a style under a name and apply it to any character
 - **Sharing:** export and import styles, or save them inside the character card
 - **Several characters:** edit more than one at once, give a group a matching set of distinct colors, and warn when two characters in a group are hard to tell apart
-- **Fonts:** only download the fonts that characters use, with local or self-hosted fonts as an option, as Google sees the IP address of anyone who loads its fonts. Size, spacing and weight per character.
+- **Fonts:** only download the fonts that characters use, as Google sees the IP address of anyone who loads its fonts. Size, spacing and weight per character.
 - **Effects:** more of them. Candidates: wave, typewriter, glitch, texture or image fill
 - **Banding:** a set number of equal bands, as well as hard edges between the existing colors
 - **Editor:** keep the chat undimmed while it's open, and an undo that survives closing it

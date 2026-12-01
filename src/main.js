@@ -7,7 +7,7 @@ import {
 import { eventSource, event_types, extension_settings, getContext, power_user, saveSettingsDebounced } from "./st/host.js";
 import { forgetAvatarPalette } from "./st/palettes.js";
 import { CharacterType, STCharacter } from "./st/STCharacter.js";
-import { alignAnimationStart, StyleSheets } from "./st/stylesheets.js";
+import { keepAnimationsAligned, StyleSheets } from "./st/stylesheets.js";
 import { ColorSource, GradientSource } from "./style/constants.js";
 import { ANIMATIONS, createLayer } from "./style/layers.js";
 import { createDefaultStyle } from "./style/schema.js";
@@ -221,7 +221,7 @@ function registerEvents() {
 jQuery(() => {
     document.getElementById("extensions_settings2")?.append(createSettingsPanel(store, () => styleSheets.schedule()));
     addEntryButtons(openEditor, notify);
-    document.addEventListener("animationstart", alignAnimationStart);
+    keepAnimationsAligned(styleSheets);
     try {
         registerSlashCommands(slashCommandApi);
     }

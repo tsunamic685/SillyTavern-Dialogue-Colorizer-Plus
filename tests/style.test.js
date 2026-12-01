@@ -191,7 +191,7 @@ test("animations are combined instead of replacing each other", async () => {
         style.effects = [createLayer(EFFECTS, "glow")];
         style.animations = Object.keys(ANIMATIONS).map(type => createLayer(ANIMATIONS, type));
     });
-    const animation = css.match(/animation: ([^;]+);/)[1];
+    const animation = css.match(/animation: (xdc-[^;]+);/)[1];
     for (const type of Object.keys(ANIMATIONS)) {
         assert.ok(animation.includes(`xdc-${type} `), type);
     }
@@ -200,6 +200,12 @@ test("animations are combined instead of replacing each other", async () => {
     assert.match(css, /background-position: var\(--xdc-shimmer\) 0, calc\(var\(--xdc-pan\) \+ var\(--xdc-flow\)\) 50%/);
     assert.match(css, /opacity: calc\(1 - var\(--xdc-flicker\) \* 0.5\)/);
     assert.equal(css.match(/background-image: ([\s\S]*?);/)[1].match(/linear-gradient/g).length, 2);
+});
+
+test("words fading in while streaming stay visible in clipped text", async () => {
+    assert.match((await build(style => style.gradient.text = true)).css, /q \.text_segment \{ animation: none; \}/);
+    assert.match((await build(style => style.animations = [createLayer(ANIMATIONS, "shimmer")])).css, /q \.text_segment \{ animation: none; \}/);
+    assert.ok(!(await build()).css.includes("text_segment"));
 });
 
 test("layers: every type has valid defaults, and lists are limited", () => {
