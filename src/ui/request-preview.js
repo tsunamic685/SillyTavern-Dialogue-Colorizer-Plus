@@ -1,3 +1,4 @@
+import { PROTECTED_CLASS } from "../st/theme-layer.js";
 import { describeRequest, getImageSize, MAX_LIMITED_SIDE } from "../ai/image.js";
 import { MODEL_LEVELS } from "../ai/levels.js";
 import { alwaysSearches, describeModel } from "../ai/request.js";
@@ -101,7 +102,7 @@ export async function previewRequest(prepared, store) {
     const popup = new Popup(content, POPUP_TYPE.TEXT, "", {
         okButton: "Send", cancelButton: "Close", wide: true, allowVerticalScrolling: true, leftAlign: true, defaultResult: POPUP_RESULT.CANCELLED,
     });
-    popup.dlg.classList.add("dc-editor-popup", "dc-preview-popup");
+    popup.dlg.classList.add("dc-editor-popup", "dc-preview-popup", PROTECTED_CLASS);
     const isSent = await popup.show() === POPUP_RESULT.AFFIRMATIVE;
     if (isSent) {
         prepared.system = system.value;
@@ -127,6 +128,6 @@ export async function showSentRequests(sent) {
             ...describeRequest(request).images.map(src => h("img", { class: "dc-sent-image", src, alt: "Image that was sent" })),
         ]));
     const popup = new Popup(content, POPUP_TYPE.TEXT, "", { okButton: "Close", wide: true, allowVerticalScrolling: true, leftAlign: true });
-    popup.dlg.classList.add("dc-editor-popup");
+    popup.dlg.classList.add("dc-editor-popup", PROTECTED_CLASS);
     await popup.show();
 }

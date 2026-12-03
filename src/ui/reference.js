@@ -1,3 +1,4 @@
+import { DOCK_EVENT } from "./dock.js";
 import { ExColor } from "../lib/ExColor.js";
 import { createButton, h } from "./controls.js";
 
@@ -36,6 +37,7 @@ export function createReference({ stChar, getTarget, onPick }) {
     let pixels = null;
     const listeners = new AbortController();
     window.addEventListener("resize", () => !panel.hidden && place(), { signal: listeners.signal });
+    document.addEventListener(DOCK_EVENT, () => !panel.hidden && place(), { signal: listeners.signal });
     startDragging();
 
     function toggle() {
@@ -53,7 +55,8 @@ export function createReference({ stChar, getTarget, onPick }) {
         const dialog = /** @type {HTMLElement?} */ (panel.closest("dialog"));
         // Everything outside of the editor can't be clicked while it's open, and its own content can't leave it.
         // Popovers can, and are above it.
-        const floats = !panel.hidden && !!dialog && typeof panel.showPopover === "function" && window.innerWidth >= MIN_FLOATING_WINDOW;
+        // A docked editor keeps it inside, as the page beside it is wanted.
+        const floats = !panel.hidden && !!dialog && !dialog.classList.contains("dc-docked") && typeof panel.showPopover === "function" && window.innerWidth >= MIN_FLOATING_WINDOW;
         if (panel.hasAttribute("popover") && panel.matches(":popover-open")) {
             panel.hidePopover();
         }

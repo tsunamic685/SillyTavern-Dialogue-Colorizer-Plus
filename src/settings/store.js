@@ -12,7 +12,16 @@ const SETTINGS_VERSION = 2;
  * @typedef {{ character: CharacterRef, origin: any }} StyleChange
  */
 
-/** Holds the core settings and everyone's styles. */
+/**
+ * @param {any} raw
+ * @returns {Record<string, any>} Hashes of themes in files, or themes of older versions, which are moved to files.
+ */
+function loadThemeIndex(raw) {
+    return Object.fromEntries(Object.entries(raw !== null && typeof raw === "object" ? raw : {})
+        .filter(([, value]) => typeof value === "string" || (value !== null && typeof value === "object")));
+}
+
+/** Holds the core settings, everyone's styles, and the index of the themes, which are in files of their own. */
 export class SettingsStore {
     #root;
     #save;
@@ -42,6 +51,12 @@ export class SettingsStore {
             version: SETTINGS_VERSION,
             core: sanitizeCore(saved.core),
             styles: { character: loadStyles(saved.styles?.character), persona: loadStyles(saved.styles?.persona) },
+            // Which themes there are, by a hash of what's in their files. Older versions kept the themes here.
+            // Personas have no themes.
+            themes: {
+                character: loadThemeIndex(saved.themes?.character),
+                saved: loadThemeIndex(saved.themes?.saved),
+            },
         };
         allSettings[SETTINGS_KEY] = this.#root;
 
@@ -121,7 +136,8 @@ export class SettingsStore {
     }
 
     /**
-     * Keeps styles with their characters when avatar files are renamed, duplicated or deleted.
+     * Keeps styles with their characters when avatar files are renamed, duplicated or deleted. Themes and revisions
+     * have their own stores.
      *
      * @param {string} type
      * @param {string} from
@@ -129,8 +145,11 @@ export class SettingsStore {
      * @param {boolean=} keep Keep the original (for duplicates).
      */
     moveStyle(type, from, to, keep = false) {
+        if (from === to) {
+            return;
+        }
         const styles = this.#stylesOf(type);
-        if (from === to || !Object.hasOwn(styles, from)) {
+        if (!Object.hasOwn(styles, from)) {
             return;
         }
         if (to !== null) {
@@ -139,6 +158,19 @@ export class SettingsStore {
         if (!keep) {
             delete styles[from];
         }
+        this.#save();
+    }
+
+    /**
+     * The index of the themes, changed by the {@link import("./themes.js").ThemeStore}. Call {@link save} after changing it.
+     *
+     * @returns {{ character: Record<string, any>, saved: Record<string, any> }}
+     */
+    get themeIndex() {
+        return this.#root.themes;
+    }
+
+    save() {
         this.#save();
     }
 

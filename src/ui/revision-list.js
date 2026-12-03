@@ -1,11 +1,12 @@
 import { AI_PARTS, takeParts } from "../ai/parts.js";
 import { REVISION_CAUSES } from "../settings/revisions.js";
 import { getContext } from "../st/host.js";
-import { getCharacterInfo } from "../st/character-info.js";
+import { getDisplayName } from "../st/character-info.js";
 import { CharacterType, STCharacter } from "../st/STCharacter.js";
 import { getAllPersonas } from "../st/events.js";
 import { describeDifferences } from "../style/diff.js";
 import { stylesEqual } from "../style/schema.js";
+import { themesEqual } from "../theme/schema.js";
 import { createButton, createCheckbox, createRow, h, uniqueId } from "./controls.js";
 
 /**
@@ -28,7 +29,7 @@ function formatTime(time) {
 
 /** @param {STCharacter} stChar */
 function getName(stChar) {
-    const name = getCharacterInfo(stChar).name || stChar.avatarName;
+    const name = getDisplayName(stChar);
     return stChar.type === CharacterType.PERSONA ? `${name} (persona)` : name;
 }
 
@@ -42,11 +43,15 @@ function getName(stChar) {
  * @param {() => CharacterStyle} options.getSaved
  * @param {() => CharacterStyle} options.getBase What's shown, without the previewed revision.
  * @param {() => string?} options.getPreviewed The id of the previewed revision.
- * @param {(preview: { id: string, label: string, style: CharacterStyle }?) => void} options.onPreview
+ * @param {() => import("../theme/schema.js").Theme?} options.getTheme The saved theme.
+ * @param {boolean} options.canHaveTheme
+ * @param {(preview: { id: string, label: string, style: CharacterStyle, theme?: import("../theme/schema.js").Theme? }?) => void} options.onPreview
  * @param {() => void} options.onApply Makes the preview the style.
  * @param {(message: string, type: "error") => void} options.notify
  */
-export function createRevisionList({ stChar, revisions, getStyle, getSaved, getBase, getPreviewed, onPreview, onApply, notify }) {
+export function createRevisionList({ stChar, revisions, getStyle, getSaved, getBase, getPreviewed, getTheme, canHaveTheme, onPreview, onApply, notify }) {
+    /** What can be restored: the parts of a style, and the theme. */
+    const partNames = { ...AI_PARTS, ...(canHaveTheme ? { theme: "Theme" } : {}) };
     /** Whose revisions are shown. */
     let source = stChar;
     /** @type {STCharacter[]} */
@@ -57,7 +62,10 @@ export function createRevisionList({ stChar, revisions, getStyle, getSaved, getB
     const deleted = new Set();
     /** Whose name is being edited. @type {string?} */
     let editing = null;
-    let parts = Object.keys(AI_PARTS);
+    // The theme is only restored when asked: older revisions record a character without a theme, and restoring their
+    // colors shouldn't remove it. Revisions saved because the theme changed turn it on, until the user sets it.
+    let parts = Object.keys(partNames).filter(key => key !== "theme");
+    let themeChipSet = false;
     let state = "loading";
     let version = 0;
 
@@ -145,9 +153,33 @@ export function createRevisionList({ stChar, revisions, getStyle, getSaved, getB
     /** @param {Revision} revision */
     const getResult = (revision) => takeParts(getBase(), revision.style, parts);
 
+    /**
+     * @param {Revision} revision
+     * @returns {import("../theme/schema.js").Theme? | undefined} What the theme would become; `undefined` if it stays.
+     */
+    const getThemeResult = (revision) => parts.includes("theme") ? revision.theme : undefined;
+
     /** @param {Revision} revision */
     function preview(revision) {
-        onPreview({ id: revision.id, label: getRevisionLabel(revision), style: getResult(revision) });
+        if (canHaveTheme && !themeChipSet && revision.theme !== undefined && (revision.cause === "theme") !== parts.includes("theme")) {
+            parts = revision.cause === "theme" ? [...parts, "theme"] : parts.filter(key => key !== "theme");
+            partChips.forEach(chip => chip.sync());
+        }
+        const theme = getThemeResult(revision);
+        onPreview({ id: revision.id, label: getRevisionLabel(revision), style: getResult(revision), ...(theme !== undefined ? { theme } : {}) });
+    }
+
+    /**
+     * @param {Revision} revision
+     * @returns {string[]}
+     */
+    function describeThemeChange(revision) {
+        const theme = getThemeResult(revision);
+        const current = getTheme();
+        if (theme === undefined || (theme === null && current === null) || (theme && current && themesEqual(theme, current))) {
+            return [];
+        }
+        return [theme === null ? "Theme: removed" : (current === null ? "Theme: added" : "Theme: changed")];
     }
 
     /** @param {Revision} revision */
@@ -184,7 +216,7 @@ export function createRevisionList({ stChar, revisions, getStyle, getSaved, getB
 
     /** @param {Revision} revision */
     function createDifferences(revision) {
-        const differences = describeDifferences(getBase(), getResult(revision));
+        const differences = [...describeDifferences(getBase(), getResult(revision)), ...describeThemeChange(revision)];
         if (differences.length === 0) {
             return h("small", { class: "dc-hint" }, "Nothing would change.");
         }
@@ -209,7 +241,9 @@ export function createRevisionList({ stChar, revisions, getStyle, getSaved, getB
                 }));
         }
         const isPreviewed = getPreviewed() === id;
-        const isCurrent = stylesEqual(getSaved(), revision.style);
+        const theme = getTheme();
+        const sameTheme = !canHaveTheme || revision.theme === undefined || (revision.theme === null ? theme === null : !!theme && themesEqual(revision.theme, theme));
+        const isCurrent = stylesEqual(getSaved(), revision.style) && sameTheme;
         const actions = [
             createButton(isPreviewed ? "fa-eye-slash" : "fa-eye", isPreviewed ? "Stop preview" : "Preview", "Show it in the chat without saving it.",
                 () => isPreviewed ? onPreview(null) : preview(revision)),
@@ -288,10 +322,11 @@ export function createRevisionList({ stChar, revisions, getStyle, getSaved, getB
         });
     }
 
-    const partChips = Object.entries(AI_PARTS).map(([key, label]) => createCheckbox({
+    const partChips = Object.entries(partNames).map(([key, label]) => createCheckbox({
         label, chip: true, get: () => parts.includes(key),
         set: (value) => {
-            parts = Object.keys(AI_PARTS).filter(other => other === key ? value : parts.includes(other));
+            themeChipSet ||= key === "theme";
+            parts = Object.keys(partNames).filter(other => other === key ? value : parts.includes(other));
             const previewed = list.find(({ id }) => id === getPreviewed());
             if (previewed) {
                 preview(previewed);
@@ -300,7 +335,7 @@ export function createRevisionList({ stChar, revisions, getStyle, getSaved, getB
                 render();
             }
         },
-    }).element);
+    }));
     const sourceRow = createRow("Revisions of", "Revisions of other characters can be used too, like presets.", sourceSelect.id, sourceSelect);
     sourceRow.classList.add("displayNone");
 
@@ -311,7 +346,7 @@ export function createRevisionList({ stChar, revisions, getStyle, getSaved, getB
                 createRow("Note", "", note.id, note),
                 h("div", { class: "dc-button-row" }, save)),
             sourceRow,
-            h("div", { class: "dc-row", title: "Everything else stays as it is." }, h("label", {}, "Restore"), h("div", { class: "dc-chips" }, ...partChips)),
+            h("div", { class: "dc-row", title: "Everything else stays as it is." }, h("label", {}, "Restore"), h("div", { class: "dc-chips" }, ...partChips.map(chip => chip.element))),
             items),
         open() {
             load();

@@ -1,3 +1,4 @@
+import { PROTECTED_CLASS } from "../st/theme-layer.js";
 import { MODEL_LEVELS } from "../ai/levels.js";
 import { getText, MACROS, setText, TEXTS } from "../ai/texts.js";
 import { Popup, POPUP_TYPE } from "../st/host.js";
@@ -146,6 +147,6 @@ export async function openPromptEditor(store, { level, macros } = {}) {
         macroList);
     show();
     const popup = new Popup(content, POPUP_TYPE.TEXT, "", { okButton: "Done", wide: true, allowVerticalScrolling: true, leftAlign: true });
-    popup.dlg.classList.add("dc-editor-popup", "dc-prompt-popup");
+    popup.dlg.classList.add("dc-editor-popup", "dc-prompt-popup", PROTECTED_CLASS);
     await popup.show();
 }

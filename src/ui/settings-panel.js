@@ -65,6 +65,12 @@ export function createSettingsPanel(store) {
     });
     updates.push(googleFonts.sync);
 
+    const themes = createCheckbox({
+        label: "Show characters' themes", title: "Off shows your global theme everywhere. Also /dc-themes off.",
+        get: () => core.themes.enabled, set: (v) => { core.themes.enabled = v; changed(); },
+    });
+    updates.push(themes.sync);
+
     // AI
     const aiStatus = h("span", { class: "dc-status" });
     updates.push(() => aiStatus.textContent = Object.values(core.ai.texts).some(texts => Object.keys(texts).length > 0) ? "Edited prompts" : "");
@@ -96,6 +102,11 @@ export function createSettingsPanel(store) {
             googleFonts.element,
             h("small", { class: "dc-hint" }, "Off by default: when it's on, Google can see your IP address. Only fonts that are used, or previewed while choosing one, are loaded.")),
         h("div", { class: "dc-group" },
+            h("h4", {}, "Themes"),
+            themes.element,
+            h("small", { class: "dc-hint" }, "A character's theme is made in its editor, and shows in its own chat. New global themes are made with ",
+                h("i", { class: "fa-solid fa-palette" }), " next to UI Theme in User Settings.")),
+        h("div", { class: "dc-group" },
             h("h4", {}, "Revisions"),
             createRange({
                 label: "Automatic ones", title: "How many each character keeps. Saved before something replaces a whole style. Ones you saved or kept yourself aren't counted, and are never removed.",
@@ -112,7 +123,7 @@ export function createSettingsPanel(store) {
                 }).element,
                 ...aiOptions.map(control => control.element),
                 h("div", { class: "dc-button-row" }, createButton("fa-pen-to-square", "Edit prompts", "Edit every text that's sent to the AI.", () => openPromptEditor(store))))),
-        h("small", { class: "dc-hint" }, "Slash commands: ", h("code", {}, "/dc-color"), " ", h("code", {}, "/dc-gradient"), " ", h("code", {}, "/dc-suggest")),
+        h("small", { class: "dc-hint" }, "Slash commands: ", h("code", {}, "/dc-color"), " ", h("code", {}, "/dc-gradient"), " ", h("code", {}, "/dc-suggest"), " ", h("code", {}, "/dc-themes")),
     );
     updates.forEach(update => update());
 

@@ -669,11 +669,11 @@ div.dc-group,
 /* Another popup over the editor would blur it again. Firefox draws a blur over a blur differently whenever anything
    under it changes, like an animation or a blinking cursor, so the whole backdrop flickers. Instead the editor is hidden
    meanwhile and its backdrop is the only blur, which looks the same. Opacity, as hiding it would hide its backdrop too. */
-.dc-editor-popup[open]:has(~ .popup[open]) {
+.dc-editor-popup:modal:has(~ .popup[open]) {
     opacity: 0;
 }
 
-.dc-editor-popup[open] ~ .popup[open]::backdrop {
+.dc-editor-popup:modal ~ .popup[open]::backdrop {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     background-color: transparent;
@@ -834,18 +834,26 @@ div.dc-group,
     background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 40%, transparent);
 }
 
+.dc-editor {
+    container-type: inline-size;
+}
+
+/* One row: the tabs share it, and lose their labels where it's too narrow for them. */
 .dc-tabs {
     display: flex;
-    flex-wrap: wrap;
     gap: 2px;
     border-bottom: 1px solid var(--SmartThemeBorderColor, #444);
 }
 
 .dc-tab {
     display: inline-flex;
+    flex: 1 1 auto;
+    justify-content: center;
     align-items: center;
-    gap: 6px;
-    padding: 6px 12px;
+    gap: 5px;
+    min-width: 0;
+    padding: 6px 6px;
+    white-space: nowrap;
     border: none;
     border-bottom: 2px solid transparent;
     background: none;
@@ -853,6 +861,20 @@ div.dc-group,
     font: inherit;
     opacity: 0.65;
     cursor: pointer;
+}
+
+@container (max-width: 640px) {
+    .dc-tab > span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    .dc-tab {
+        padding: 8px 4px;
+    }
 }
 
 .dc-tab:hover,
@@ -1023,9 +1045,23 @@ div.dc-group,
     background-color: var(--SmartThemeBlurTintColor, #171717);
 }
 
+/* Docked, the chat beside it is the preview, so the buttons stay in view instead. */
+.dc-docked .dc-preview {
+    position: static;
+}
+
+.dc-docked .dc-editor-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding-bottom: 6px;
+    background-color: var(--SmartThemeBlurTintColor, #171717);
+}
+
 /* Opaque, so settings scrolling underneath don't show through translucent themes. */
 @supports (color: rgb(from red r g b / 1)) {
-    .dc-preview {
+    .dc-preview,
+    .dc-docked .dc-editor-header {
         background-color: rgb(from var(--SmartThemeBlurTintColor, #171717) r g b / 1);
     }
 }
@@ -1133,4 +1169,354 @@ div.dc-group,
 @keyframes xdc-flicker {
     from { --xdc-flicker: 0; }
     to { --xdc-flicker: 1; }
+}
+
+/* ---------- Themes ---------- */
+
+.dc-theme-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.dc-theme-group h4 {
+    margin: 4px 0;
+}
+
+.dc-theme-colors {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 6px 12px;
+}
+
+.dc-theme-color {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+}
+
+/* The note SillyTavern's Custom CSS box gets while a theme turns it off. */
+.dc-css-note {
+    display: block;
+    margin-top: 4px;
+}
+
+/* ---------- Visual CSS editor ---------- */
+
+.dc-css-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.dc-css-visual,
+.dc-css-code-view,
+.dc-css-notes {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.dc-css-visual[hidden],
+.dc-css-code-view[hidden] {
+    display: none;
+}
+
+.dc-css-code.text_pole {
+    margin: 0;
+    resize: vertical;
+    font-family: var(--monoFontFamily, monospace);
+    font-size: 0.85em;
+    white-space: pre;
+}
+
+.dc-css-rule {
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 8px;
+    padding: 4px 8px;
+}
+
+.dc-css-rule > summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    min-width: 0;
+}
+
+.dc-css-rule-title {
+    font-weight: bold;
+}
+
+.dc-css-selector {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 0.7;
+    font-size: 0.85em;
+}
+
+.dc-css-rule > summary .dc-icon-button {
+    margin-left: auto;
+}
+
+.dc-css-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+}
+
+.dc-css-property {
+    flex: 0 0 9em;
+}
+
+.dc-css-editor-value {
+    flex: 1 1 14em;
+    min-width: 0;
+}
+
+.dc-css-editor-value .text_pole,
+.dc-css-row > .text_pole {
+    margin: 0;
+}
+
+.dc-css-text.text_pole {
+    width: 100%;
+}
+
+.dc-css-color,
+.dc-css-color-custom,
+.dc-css-length,
+.dc-css-value {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.dc-css-color-custom[hidden] {
+    display: none;
+}
+
+.dc-css-color-source.text_pole {
+    width: auto;
+    flex: 0 1 auto;
+}
+
+.dc-css-number.text_pole {
+    width: 5em;
+}
+
+.dc-css-unit.text_pole {
+    width: auto;
+}
+
+.dc-css-force {
+    font-size: 0.85em;
+}
+
+.dc-css-shadow-editor,
+.dc-css-shadows {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.dc-css-shadow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 6px;
+}
+
+.dc-css-shadow-field {
+    display: flex;
+    flex-direction: column;
+}
+
+.dc-css-add.text_pole,
+.dc-css-add-part.text_pole {
+    width: auto;
+    margin: 0;
+}
+
+.dc-css-candidates {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    text-align: left;
+}
+
+/* Picking a part of the page: above everything, popups included. */
+.dc-pick-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483647;
+    cursor: crosshair;
+}
+
+.dc-pick-box {
+    position: fixed;
+    pointer-events: none;
+    outline: 2px solid #4da3ff;
+    background: rgba(77, 163, 255, 0.15);
+}
+
+.dc-pick-label,
+.dc-pick-banner {
+    position: fixed;
+    pointer-events: none;
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: #1b2a3a;
+    color: #fff;
+    font-size: 13px;
+    white-space: nowrap;
+}
+
+.dc-pick-banner {
+    left: 50%;
+    bottom: 16px;
+    transform: translateX(-50%);
+    padding: 6px 12px;
+}
+
+.dc-pick-box[hidden],
+.dc-pick-label[hidden] {
+    display: none;
+}
+
+.dc-css-hint {
+    flex: 1 1 100%;
+    margin-top: -4px;
+}
+
+/* Held down, like Compare. */
+.menu_button.dc-held {
+    box-shadow: inset 0 0 0 2px currentColor;
+}
+
+/* Docked, the editor is as tall as the page; its content scrolls, not the page. */
+.dc-editor-popup.dc-docked .popup-content {
+    overflow-y: auto;
+}
+
+/* Narrow, like docked: the name, Force and remove share a line, with the value below. */
+@container (max-width: 480px) {
+    .dc-css-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
+    }
+
+    .dc-css-row > .dc-css-property,
+    .dc-css-row > .dc-hint-warn {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    .dc-css-row > .dc-css-force {
+        grid-column: 2;
+        grid-row: 1;
+    }
+
+    .dc-css-row > .menu_button {
+        grid-column: 3;
+        grid-row: 1;
+    }
+
+    .dc-css-row > .dc-css-editor-value,
+    .dc-css-row > .dc-css-hint {
+        grid-column: 1 / -1;
+    }
+
+    .dc-css-hint {
+        margin-top: 0;
+    }
+}
+
+.dc-theme-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 8px;
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 6px;
+}
+
+.dc-saved-themes {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.dc-saved-theme {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.dc-saved-theme-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dc-ui-theme-note {
+    display: block;
+    margin-top: 4px;
+}
+
+.dc-saved-theme-switch {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+}
+
+/* A switch rather than a box, as it applies at once. */
+.dc-saved-theme-switch input[role="switch"] {
+    appearance: none;
+    display: block;
+    flex: none;
+    position: relative;
+    width: 2.2em;
+    height: 1.2em;
+    margin: 0;
+    border-radius: 0.6em;
+    border: 1px solid var(--SmartThemeBorderColor, #666);
+    background-color: rgba(128, 128, 128, 0.35);
+    cursor: pointer;
+    transition: background-color 0.15s;
+}
+
+/* SillyTavern draws a tick with ::before on every checkbox; here it's the knob. */
+.dc-saved-theme-switch input[role="switch"]::before {
+    content: "";
+    position: absolute;
+    top: 0.1em;
+    left: 0.1em;
+    width: 0.9em;
+    height: 0.9em;
+    border-radius: 50%;
+    background-color: var(--SmartThemeBodyColor, #ddd);
+    box-shadow: none;
+    clip-path: none;
+    transform: none;
+    transform-origin: center;
+    transition: transform 0.15s;
+}
+
+.dc-saved-theme-switch input[role="switch"]:checked {
+    background-color: var(--SmartThemeQuoteColor, #e18a24);
+}
+
+.dc-saved-theme-switch input[role="switch"]:checked::before {
+    transform: translateX(1em);
 }

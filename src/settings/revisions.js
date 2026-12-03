@@ -1,4 +1,5 @@
 import { isDefaultStyle, sanitizeStyle, stylesEqual } from "../style/schema.js";
+import { sanitizeTheme } from "../theme/schema.js";
 
 const FILE_VERSION = 1;
 const MAX_NAME_LENGTH = 80;
@@ -15,6 +16,7 @@ export const REVISION_CAUSES = /** @type {Record<string, string>} */ ({
     restore: "Before restoring a revision",
     ai: "Before applying an AI style",
     result: "AI style",
+    theme: "Before changing the theme",
 });
 
 /**
@@ -31,6 +33,8 @@ export const REVISION_CAUSES = /** @type {Record<string, string>} */ ({
  * @property {string} request What the AI was asked for.
  * @property {string} model The AI's model.
  * @property {CharacterStyle} style
+ * @property {import("../theme/schema.js").Theme?=} theme The character's saved theme; `null` if it had none, missing if
+ * that wasn't recorded (revisions from before themes).
  *
  * @typedef {object} RevisionFiles Where revisions are stored. Everything throws if it fails.
  * @property {(name: string) => Promise<string?>} read `null` only if there's no such file.
@@ -43,7 +47,7 @@ export const REVISION_CAUSES = /** @type {Record<string, string>} */ ({
  * @param {string} text
  * @param {number} seed
  */
-function hash(text, seed) {
+export function hash(text, seed) {
     // cyrb53. Not `crypto.subtle`, which is missing when SillyTavern is opened from another device without HTTPS.
     let a = 0xdeadbeef ^ seed;
     let b = 0x41c6ce57 ^ seed;
@@ -97,8 +101,15 @@ export function sanitizeRevision(raw) {
         request: toText(raw.request, MAX_TEXT_LENGTH),
         model: toText(raw.model, MAX_NAME_LENGTH),
         style: sanitizeStyle(raw.style),
+        ...(typeof raw.theme === "object" ? { theme: raw.theme && sanitizeTheme(raw.theme) } : {}),
     };
 }
+
+/**
+ * @param {Revision} a
+ * @param {Revision} b
+ */
+const sameContent = (a, b) => stylesEqual(a.style, b.style) && JSON.stringify(a.theme ?? null) === JSON.stringify(b.theme ?? null);
 
 /**
  * Removes the oldest automatic revisions.
@@ -151,18 +162,18 @@ export class RevisionStore {
     }
 
     /**
-     * Saves a style before it's replaced. Does nothing if there's nothing to lose.
+     * Saves a style, and the theme if given, before they're replaced. Does nothing if there's nothing to lose.
      *
      * @param {CharacterRef} character
      * @param {CharacterStyle} style
-     * @param {{ cause: string, name?: string, request?: string, model?: string }} details
+     * @param {{ cause: string, name?: string, request?: string, model?: string, theme?: import("../theme/schema.js").Theme? }} details
      */
     async addAutomatic(character, style, details) {
-        if (!this.isAutomatic || isDefaultStyle(style)) {
+        if (!this.isAutomatic || (isDefaultStyle(style) && !details.theme)) {
             return;
         }
         const added = /** @type {Revision} */ (sanitizeRevision({ time: Date.now(), ...details, style }));
-        await this.#update(character, revisions => revisions.length > 0 && stylesEqual(revisions[0].style, added.style)
+        await this.#update(character, revisions => revisions.length > 0 && sameContent(revisions[0], added)
             ? revisions
             : [added, ...revisions]);
     }

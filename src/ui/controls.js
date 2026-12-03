@@ -13,7 +13,7 @@ export function h(tag, props = {}, ...children) {
         if (key === "class") {
             element.className = value;
         }
-        else if (key === "role" || key === "for" || key.includes("-")) {
+        else if (key === "role" || key === "for" || key === "list" || key.includes("-")) {
             element.setAttribute(key, value);
         }
         else {
@@ -38,6 +38,60 @@ export function createButton(icon, text, title, onClick) {
         button.setAttribute("aria-label", title);
     }
     button.addEventListener("click", onClick);
+    return button;
+}
+
+/**
+ * A button that does something only while it's held down, by pointer or by Space or Enter.
+ *
+ * @param {string} icon Font Awesome icon class.
+ * @param {string} text
+ * @param {string} title
+ * @param {(held: boolean) => void} onChange
+ */
+export function createHoldButton(icon, text, title, onChange) {
+    const button = createButton(icon, text, title, () => { });
+    let held = false;
+    const set = (/** @type {boolean} */ value) => {
+        if (held !== value) {
+            held = value;
+            button.classList.toggle("dc-held", held);
+            onChange(held);
+        }
+    };
+    button.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        button.setPointerCapture(event.pointerId);
+        set(true);
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture", "blur"]) {
+        button.addEventListener(type, () => set(false));
+    }
+    button.addEventListener("keydown", (event) => {
+        if ((event.key === " " || event.key === "Enter") && !event.repeat) {
+            event.preventDefault();
+            set(true);
+        }
+    });
+    button.addEventListener("keyup", (event) => {
+        if (event.key === " " || event.key === "Enter") {
+            set(false);
+        }
+    });
+    // A long press on a phone would open a menu instead.
+    button.addEventListener("contextmenu", event => event.preventDefault());
+    return button;
+}
+
+/**
+ * Marks a button that undoes mistakes, so it stays readable whatever the theme's colors are.
+ *
+ * @template {HTMLElement} T
+ * @param {T} button
+ * @returns {T}
+ */
+export function markSafe(button) {
+    button.classList.add("dc-safe-button");
     return button;
 }
 

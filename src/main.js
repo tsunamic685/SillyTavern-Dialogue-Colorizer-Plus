@@ -1,6 +1,7 @@
 import { AI_PARTS, AI_STRENGTHS } from "./ai/parts.js";
 import { describeModel, listModels, prepareRequest, sendRequest } from "./ai/request.js";
 import { RevisionStore } from "./settings/revisions.js";
+import { ThemeStore } from "./settings/themes.js";
 import { SettingsStore } from "./settings/store.js";
 import { registerSlashCommands } from "./slash-commands.js";
 import {
@@ -21,11 +22,15 @@ import { DIALOGUE_COLOR_STOP, evenlySpacedStops, normalizeHex } from "./style/st
 import { addEntryButtons } from "./ui/entry-buttons.js";
 import { createSettingsPanel } from "./ui/settings-panel.js";
 import { openStyleEditor, refreshOpenEditor } from "./ui/style-editor.js";
+import { addGlobalThemeButton } from "./ui/global-theme-editor.js";
+import { ThemeLayer } from "./st/theme-layer.js";
 
 const store = new SettingsStore(extension_settings, saveSettingsDebounced);
 const revisions = new RevisionStore(userFiles, () => store.core.revisions.keep);
 const fontLoader = new FontLoader(() => store.core.fonts.google);
 const styleSheets = new StyleSheets(store, fontLoader);
+const themes = new ThemeStore(userFiles, store, error => notify(`A theme couldn't be saved: ${error?.message ?? error}`, "error"));
+const themeLayer = new ThemeLayer(store, themes);
 
 /**
  * @param {string} message
@@ -46,7 +51,7 @@ function prepareAiRequest(stChar, { style, request, image = null }, settings = {
 
 /** @param {STCharacter} stChar */
 function openEditor(stChar) {
-    openStyleEditor(stChar, { store, revisions, styleSheets, fontLoader, prepareAiRequest, notify }).catch(error => {
+    openStyleEditor(stChar, { store, revisions, themes, styleSheets, fontLoader, themeLayer, prepareAiRequest, notify }).catch(error => {
         console.error("[XDC] The editor failed.", error);
         notify(`The editor couldn't be opened: ${error?.message ?? error}`, "error");
     });
@@ -115,6 +120,11 @@ const gradientOf = (stChar) => store.getStyle(stChar).gradient;
 
 const slashCommandApi = {
     resolveTarget: resolveSlashCommandTarget,
+    getThemesEnabled: () => store.core.themes.enabled,
+    setThemesEnabled(/** @type {boolean} */ enabled) {
+        store.core.themes.enabled = enabled;
+        store.saveCore();
+    },
     gradientModes: ["default", "off", "text", "bubbles", "both"],
     animationStyles: ["default", "none", ...Object.keys(ANIMATIONS)],
     async getDialogueColor(/** @type {STCharacter} */ stChar) {
@@ -248,7 +258,11 @@ function registerEvents() {
 
     on(event_types.CHAT_CHANGED, () => {
         styleSheets.schedule(CHARACTER);
+        // Its theme, or the global one again. Its fonts are noticed when its CSS is shown.
+        themeLayer.update();
         fontLoader.theme.refresh();
+        // A docked editor stays open, and says whether the character's theme is shown.
+        refreshOpenEditor();
     });
     // Members can be added to/removed from a group without the chat changing.
     on(event_types.GROUP_UPDATED, () => styleSheets.schedule(CHARACTER, 250));
@@ -259,6 +273,7 @@ function registerEvents() {
     /** @param {Parameters<SettingsStore["moveStyle"]>} args */
     const move = (...args) => {
         store.moveStyle(...args);
+        themes.move(...args);
         revisions.move(...args).catch(error => {
             console.error("[XDC] The revisions couldn't be moved.", error);
             notify(`The revisions of ${args[1]} couldn't be ${args[2] === null ? "deleted" : "moved"}: ${error?.message ?? error}`, "error");
@@ -284,6 +299,12 @@ function registerEvents() {
 
     eventSource.once(event_types.APP_READY, () => {
         styleSheets.schedule(undefined, 0);
+        themeLayer.update();
+        // Characters' themes are in files; the current chat's is shown when they're read.
+        themes.load().catch(error => {
+            console.error("[XDC] The themes couldn't be read.", error);
+            notify(`The characters' themes couldn't be read: ${error?.message ?? error}`, "error");
+        }).finally(() => themeLayer.update());
         if (store.migratedCount > 0) {
             notify(`Copied the settings of ${store.migratedCount} customized character(s)/persona(s). Each one now has its own style, opened with the palette button on its card.`, "info");
         }
@@ -293,6 +314,7 @@ function registerEvents() {
 jQuery(() => {
     document.getElementById("extensions_settings2")?.append(createSettingsPanel(store));
     addEntryButtons(openEditor, notify);
+    addGlobalThemeButton(themeLayer, notify);
     keepAnimationsAligned(styleSheets);
     try {
         registerSlashCommands(slashCommandApi);
