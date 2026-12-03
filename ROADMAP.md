@@ -35,6 +35,11 @@ In order of complexity.
     - [x] Vision
     - [x] Test vision with real models (GLM 5.3 Flash and Gemini 4 Neon, over OpenRouter)
 6. [ ] **Themes:** let an AI make whole SillyTavern themes
+    - [x] Themes by hand: a Theme tab for character themes, new global themes from User Settings → UI Theme, `/dc-themes`, revisions include the theme. Themes cover the colors, chat style and width, text size, avatar shape, blur and shadows, as SillyTavern themes do.
+    - [x] Visual CSS editor: style any part of SillyTavern with controls (borders, corners, glows, fonts, spacing, gradients, hiding parts, hover looks, a pulsing glow), pick parts on the page, import theme files, and a code view of the same CSS. Edits change only their own text, so CSS written by hand or by an AI survives.
+    - [x] Side view: the editor docks beside the chat (bottom half on phones) and moves away from side panels; hold Compare for the version from when it opened; plain explanations of every CSS setting and unit; hovering a part outlines it on the page. A theme's CSS doesn't apply to the extension's own windows. Neither does the global Custom CSS.
+    - [x] Saved themes: copies kept by name in the Theme tab (not in SillyTavern's UI themes), each with an on/off switch for the character, export as a theme file. Opening the editor doesn't show a character's theme outside its chat unless previewed.
+    - [ ] The AI makes and revises themes, CSS included (as code)
     - [ ] Saved only when the user does so: as a character or group theme, or as a global theme, which is a normal SillyTavern theme
     - [ ] Opening a chat applies its theme, or goes back to the global one. SillyTavern's own settings aren't changed.
     - [ ] Group themes have their own button, and are made from a description by the user and optionally the first message

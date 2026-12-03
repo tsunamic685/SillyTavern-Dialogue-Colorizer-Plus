@@ -1,14 +1,18 @@
+import { askText } from "./ask.js";
+import { clearHighlight } from "./element-picker.js";
 import { ColorSource, FontSource, GradientSource, GradientType, MAX_GRADIENT_COLORS, MIN_GRADIENT_COLORS, OtherTextSource } from "../style/constants.js";
 import { ANIMATIONS, BUBBLE_ANIMATIONS, BUBBLE_EFFECTS, EFFECTS } from "../style/layers.js";
 import { createDefaultBubble, createDefaultStyle, toFontFamily, isDefaultStyle, stylesEqual } from "../style/schema.js";
 import { createSeparateBubble, getBubblePalette, getOtherTextContrast, resolveDialogueColor, resolveGradientStops } from "../style/resolve.js";
 import { ExColor } from "../lib/ExColor.js";
 import { DEFAULT_COLOR_HEX } from "../style/constants.js";
-import { Popup, POPUP_RESULT, POPUP_TYPE } from "../st/host.js";
+import { power_user, Popup, POPUP_RESULT, POPUP_TYPE } from "../st/host.js";
 import { getCharacterInfo } from "../st/character-info.js";
 import { getAvatarPalette } from "../st/palettes.js";
-import { STCharacter } from "../st/STCharacter.js";
-import { colorFields, createButton, createCheckbox, createColorInput, createRange, createRow, createSelect, h, uniqueId } from "./controls.js";
+import { CharacterType, STCharacter } from "../st/STCharacter.js";
+import { colorFields, createButton, createCheckbox, createColorInput, createHoldButton, createRange, createRow, createSelect, h, uniqueId } from "./controls.js";
+import { createDock } from "./dock.js";
+import { PROTECTED_CLASS } from "../st/theme-layer.js";
 import { COMMON_FONTS, guessFallback } from "../fonts/fallbacks.js";
 import { CONCERNS } from "../ai/concerns.js";
 import { MODEL_LEVELS, READABLE_MODES } from "../ai/levels.js";
@@ -28,6 +32,11 @@ import { createLayerList } from "./layer-list.js";
 import { createReference } from "./reference.js";
 import { createImageInput } from "./image-input.js";
 import { createRevisionList } from "./revision-list.js";
+import { createThemeControls } from "./theme-controls.js";
+import { exportThemeFile } from "../st/global-themes.js";
+import { MAX_SAVED_THEMES, toSavedThemeName } from "../settings/store.js";
+import { getCurrentCharacter, isInGroupChat } from "../st/events.js";
+import { fromStTheme, sanitizeTheme, themesEqual } from "../theme/schema.js";
 
 /** Below this contrast, other text on bubbles gets a notice. 3:1 is WCAG's looser minimum, so it's only for clear cases. */
 const OTHER_TEXT_NOTICE_CONTRAST = 3;
@@ -45,6 +54,7 @@ const OTHER_TEXT_NOTICE_CONTRAST = 3;
  * @property {import("../settings/revisions.js").RevisionStore} revisions
  * @property {import("../st/stylesheets.js").StyleSheets} styleSheets
  * @property {import("../st/font-loader.js").FontLoader} fontLoader
+ * @property {import("../st/theme-layer.js").ThemeLayer} themeLayer
  * @property {(stChar: STCharacter, options: { style: CharacterStyle, request: string, image?: import("../ai/image.js").RequestImage? }) => Promise<import("../ai/request.js").PreparedRequest>} prepareAiRequest
  * @property {(message: string, type: "error" | "warning" | "success" | "info") => void} notify
  */
@@ -110,6 +120,10 @@ class StyleEditor {
     #previewMessage;
     #undoButton;
     #resetButton;
+    /** Held to see how it was when the editor opened. */
+    #compareButton;
+    /** Where buttons that need the popup go. */
+    #actions = h("div", { class: "dc-button-row dc-editor-actions" });
     #reference;
     /** The color field that was used last. @type {Element?} */
     #colorField = null;
@@ -123,6 +137,14 @@ class StyleEditor {
     #imageInput;
     /** A running request. @type {AbortController?} */
     #aiRequest = null;
+    /** The theme being edited, saved or not; `null` if the character has none and none is being made. @type {import("../theme/schema.js").Theme?} */
+    #theme = null;
+    /** @type {import("../theme/schema.js").Theme?} */
+    #savedTheme = null;
+    /** Whether the saved theme is shown on the page while the Theme tab is open, though it wouldn't be otherwise. */
+    #previewOnPage = false;
+    /** The saved theme when the editor opened. @type {import("../theme/schema.js").Theme?} */
+    #initialTheme = null;
     #otherTextInputId = uniqueId();
     #otherTextInput = createColorInput({ label: "Other text color", id: this.#otherTextInputId, onChange: (hex) => this.#change(style => style.otherText.custom = hex) });
     /** How readable other text is on the bubbles, if it's on them and the theme's colors are used as they are. @type {number?} */
@@ -138,6 +160,9 @@ class StyleEditor {
         this.#style = services.store.getStyle(stChar);
         this.#initial = structuredClone(this.#style);
         this.#ai = new AiSession(this.#style);
+        this.#savedTheme = services.store.getTheme(stChar);
+        this.#initialTheme = structuredClone(this.#savedTheme);
+        this.#theme = structuredClone(this.#savedTheme);
 
         this.#parts = {
             text: this.#createPartControls(style => style, "Dialogue color"),
@@ -154,6 +179,8 @@ class StyleEditor {
             getSaved: () => this.#ai.applied,
             getBase: () => this.#ai.revision?.base ?? this.#style,
             getPreviewed: () => this.#ai.revision?.id ?? null,
+            getTheme: () => this.#savedTheme,
+            canHaveTheme: this.#canHaveTheme,
             onPreview: preview => this.#previewRevision(preview),
             onApply: () => this.#applyPending(),
         });
@@ -164,6 +191,10 @@ class StyleEditor {
             }
         });
         this.#resetButton = createButton("fa-eraser", "Reset", "Reset everything to the default: the avatar's color on dialogue, and nothing else. Asks first.", () => this.#reset());
+        this.#compareButton = createHoldButton("fa-code-compare", "Compare", "Hold to see how it looked when you opened the editor.", held => this.#compare(held));
+        for (const button of [this.#undoButton, this.#resetButton, this.#compareButton]) {
+            button.classList.add("dc-safe-button");
+        }
     }
 
     /**
@@ -199,18 +230,28 @@ class StyleEditor {
         styleSheets.editedCharacter = this.#stChar;
         styleSheets.schedule(this.#stChar.type, 0);
 
+        /** @type {import("./dock.js").Dock?} */
+        let dock = null;
         try {
             const popup = new Popup(this.#createContent(), POPUP_TYPE.TEXT, "", {
                 okButton: "Done", wide: true, large: false, allowVerticalScrolling: true, leftAlign: true,
                 onClosing: () => this.#confirmClosing(),
             });
-            popup.dlg.classList.add("dc-editor-popup");
+            popup.dlg.classList.add("dc-editor-popup", PROTECTED_CLASS);
             this.refresh();
             this.#revisionList.open();
-            await popup.show();
+            const shown = popup.show();
+            dock = createDock(popup.dlg);
+            this.#actions.prepend(dock.button);
+            dock.restore();
+            await shown;
         }
         finally {
+            clearHighlight();
+            dock?.destroy();
+            this.#compare(false);
             this.#closed = true;
+            this.#services.themeLayer.preview = null;
             this.#aiRequest?.abort();
             this.#showPreview(null);
             this.#reference.destroy();
@@ -240,6 +281,35 @@ class StyleEditor {
         this.refresh();
     }
 
+    /**
+     * While held, shows how it looked when the editor opened: the style, and the theme if one is previewed.
+     *
+     * @param {boolean} held
+     */
+    #compare(held) {
+        const { themeLayer } = this.#services;
+        if (held && !this.#closed) {
+            this.#showPreview(this.#initial);
+            if (themeLayer.preview) {
+                themeLayer.compare(this.#initialTheme);
+            }
+        }
+        else {
+            this.#showPreview(!this.#closed && this.#ai.isPending ? this.#style : null);
+            themeLayer.compare(undefined);
+        }
+    }
+
+    /**
+     * A button that undoes mistakes, so it stays readable whatever the theme's colors are.
+     *
+     * @param {HTMLElement} button
+     */
+    #safe(button) {
+        button.classList.add("dc-safe-button");
+        return button;
+    }
+
     /** @param {CharacterStyle?} style Shown without saving it; `null` shows the saved style again. */
     #showPreview(style) {
         const { styleSheets } = this.#services;
@@ -254,7 +324,7 @@ class StyleEditor {
         this.refresh();
     }
 
-    /** @param {{ id: string, label: string, style: CharacterStyle }?} preview `null` stops it. */
+    /** @param {{ id: string, label: string, style: CharacterStyle, theme?: import("../theme/schema.js").Theme? }?} preview `null` stops it. */
     #previewRevision(preview) {
         if (this.#closed || (!preview && !this.#ai.revision)) {
             return;
@@ -262,6 +332,7 @@ class StyleEditor {
         const base = this.#ai.revision?.base ?? structuredClone(this.#style);
         this.#ai.revision = preview && { ...preview, base };
         this.#showVersion();
+        this.#showThemePreview();
     }
 
     /**
@@ -273,7 +344,9 @@ class StyleEditor {
     async #saveRevision(cause) {
         const { revisions } = this.#services;
         try {
-            await revisions.addAutomatic(this.#stChar, structuredClone(this.#ai.applied), { cause });
+            await revisions.addAutomatic(this.#stChar, structuredClone(this.#ai.applied), {
+                cause, ...(this.#canHaveTheme ? { theme: this.#savedTheme } : {}),
+            });
             this.#revisionList.reload();
             return true;
         }
@@ -283,15 +356,26 @@ class StyleEditor {
                 h("p", {}, `The current style couldn't be saved as a revision: ${error?.message ?? error}`)), POPUP_TYPE.CONFIRM, "", {
                 okButton: "Go on", cancelButton: "Cancel", defaultResult: POPUP_RESULT.CANCELLED,
             });
-            popup.dlg.classList.add("dc-revision-popup");
+            popup.dlg.classList.add("dc-revision-popup", PROTECTED_CLASS);
             return await popup.show() === POPUP_RESULT.AFFIRMATIVE;
         }
     }
 
     /** @returns {Promise<boolean>} Whether it was applied. */
     async #applyPending() {
-        if (!this.#ai.isPending) {
+        // A revision's theme is restored with it, if it recorded one.
+        const theme = this.#ai.revision?.theme;
+        const restoresTheme = theme !== undefined && !this.#themesSame(theme, this.#savedTheme);
+        if (!this.#ai.isPending && !restoresTheme) {
             this.#previewRevision(null);
+            return true;
+        }
+        if (!this.#ai.isPending) {
+            if (!await this.#saveRevision("restore")) {
+                return false;
+            }
+            this.#previewRevision(null);
+            this.#storeTheme(theme ?? null);
             return true;
         }
         if (!await this.#saveRevision(this.#ai.revision ? "restore" : "ai")) {
@@ -304,6 +388,9 @@ class StyleEditor {
         this.#ai.apply(style);
         this.#showPreview(null);
         this.#services.store.setStyle(this.#stChar, style, this);
+        if (restoresTheme) {
+            this.#storeTheme(theme ?? null);
+        }
         this.refresh();
         return true;
     }
@@ -328,19 +415,39 @@ class StyleEditor {
     /** @returns {Promise<boolean>} Whether the editor can be closed. */
     async #confirmClosing() {
         if (!this.#ai.isPending) {
-            return true;
+            return this.#confirmThemeClosing();
         }
         const title = this.#ai.revision ? "Restore the revision?" : "Apply the AI's changes?";
         const popup = new Popup(h("div", {}, h("h3", {}, title), h("p", {}, this.#ai.revision ? "It's only previewed so far." : "They're only previewed so far.")), POPUP_TYPE.CONFIRM, "", {
             okButton: this.#ai.revision ? "Restore" : "Apply", cancelButton: "Discard",
         });
-        popup.dlg.classList.add("dc-apply-popup");
+        popup.dlg.classList.add("dc-apply-popup", PROTECTED_CLASS);
         const result = await popup.show();
         if (result === POPUP_RESULT.AFFIRMATIVE) {
-            return this.#applyPending();
+            return await this.#applyPending() && this.#confirmThemeClosing();
         }
         if (result === POPUP_RESULT.NEGATIVE) {
             this.#discardAi();
+            return this.#confirmThemeClosing();
+        }
+        return false;
+    }
+
+    /** @returns {Promise<boolean>} Whether the editor can be closed. Only the save button saves a theme. */
+    async #confirmThemeClosing() {
+        if (!this.#isThemePending()) {
+            return true;
+        }
+        const popup = new Popup(h("div", {}, h("h3", {}, "Save the theme?"), h("p", {}, "Its changes are only previewed so far.")), POPUP_TYPE.CONFIRM, "", {
+            okButton: "Save", cancelButton: "Discard",
+        });
+        popup.dlg.classList.add("dc-apply-popup", PROTECTED_CLASS);
+        const result = await popup.show();
+        if (result === POPUP_RESULT.AFFIRMATIVE) {
+            return this.#saveTheme();
+        }
+        if (result === POPUP_RESULT.NEGATIVE) {
+            this.#theme = structuredClone(this.#savedTheme);
             return true;
         }
         return false;
@@ -355,18 +462,22 @@ class StyleEditor {
     async #reset() {
         const name = getCharacterInfo(this.#stChar).name || this.#stChar.avatarName;
         const text = h("div", {},
-            h("p", {}, "All work on ", h("b", {}, name), "'s style will be reset to the default: colors, gradients, animations and effects, of both text and bubbles."),
+            h("p", {}, "All work on ", h("b", {}, name), "'s style will be reset to the default: colors, gradients, animations and effects, of both text and bubbles",
+                this.#savedTheme ? ", and their theme is removed." : "."),
             this.#services.revisions.isAutomatic
                 ? h("p", {}, "It's saved as a revision first, so you can bring it back from the Revisions tab.")
                 : h("p", {}, h("b", {}, "Automatic revisions are off, so this can't be brought back."), " Until you close the editor, Undo changes still goes back to how it was when you opened it."));
         const popup = new Popup(h("div", {}, h("h3", {}, "Reset everything?"), text), POPUP_TYPE.CONFIRM, "", {
             okButton: "Reset everything", cancelButton: "Cancel", defaultResult: POPUP_RESULT.CANCELLED,
         });
-        popup.dlg.classList.add("dc-reset-popup");
+        popup.dlg.classList.add("dc-reset-popup", PROTECTED_CLASS);
         if (await popup.show() === POPUP_RESULT.AFFIRMATIVE && await this.#saveRevision("reset")) {
             this.#part = "text";
             this.#discardAi();
             this.#replace(createDefaultStyle());
+            if (this.#savedTheme) {
+                this.#storeTheme(null);
+            }
         }
     }
 
@@ -390,8 +501,10 @@ class StyleEditor {
         this.#badge.classList.toggle("dc-badge-muted", isDefault);
         this.#resetButton.classList.toggle("disabled", isDefault);
         this.#undoButton.classList.toggle("disabled", stylesEqual(this.#style, this.#initial));
+        this.#compareButton.classList.toggle("displayNone", stylesEqual(this.#style, this.#initial) && this.#themesSame(this.#theme, this.#initialTheme));
         this.#previewMessage.classList.toggle("xdc-preview-bubble", this.#style.targets.bubbles);
         this.#refreshAutomaticColors();
+        this.#showThemePreview();
     }
 
     #updateVisibility() {
@@ -486,6 +599,8 @@ class StyleEditor {
             ["gradient", "fa-fill-drip", "Gradient", this.#createGradientTab()],
             ["animation", "fa-film", "Animation", this.#createAnimationTab()],
             ["effects", "fa-star", "Effects", this.#createEffectsTab()],
+            // Personas have no themes.
+            ...(this.#canHaveTheme ? [/** @type {[string, string, string, HTMLElement]} */ (["theme", "fa-palette", "Theme", this.#createThemeTab()])] : []),
             ["ai", "fa-wand-magic-sparkles", "AI", this.#createAiTab()],
             ["revisions", "fa-clock-rotate-left", "Revisions", this.#panel(this.#revisionList.element)],
         ]);
@@ -502,13 +617,14 @@ class StyleEditor {
             }
             this.#updateVisibility();
             this.#reference.refresh();
+            this.#showThemePreview();
         };
         for (const [id, icon, text, panel] of tabs) {
             const buttonId = uniqueId();
             panel.id = uniqueId();
             panel.setAttribute("role", "tabpanel");
             panel.setAttribute("aria-labelledby", buttonId);
-            const button = h("button", { id: buttonId, type: "button", class: "dc-tab", role: "tab", "aria-controls": panel.id },
+            const button = h("button", { id: buttonId, type: "button", class: "dc-tab", role: "tab", "aria-controls": panel.id, title: text },
                 h("i", { class: `fa-solid ${icon}` }), h("span", {}, text));
             button.addEventListener("click", () => select(id));
             buttons.set(id, button);
@@ -526,6 +642,7 @@ class StyleEditor {
         });
         select(buttons.has(lastTab) ? lastTab : "color");
 
+        this.#actions.append(this.#createCopySelect(), this.#reference.button, this.#compareButton, this.#undoButton, this.#resetButton);
         const avatar = this.#stChar.getAvatarImageThumbnail();
         avatar.className = "dc-editor-avatar";
         avatar.alt = "";
@@ -533,10 +650,10 @@ class StyleEditor {
         const editor = h("div", { class: "dc-editor" },
             h("div", { class: "dc-editor-header" },
                 avatar, h("h3", { class: "dc-editor-title" }, name), this.#badge,
-                h("div", { class: "dc-button-row dc-editor-actions" }, this.#createCopySelect(), this.#reference.button, this.#undoButton, this.#resetButton)),
+                this.#actions),
             h("div", { class: "dc-preview" }, this.#previewMessage, this.#pendingBar, this.#reference.panel),
             tabList,
-            this.#when(this.#createPartSwitch(), () => this.#hasParts() && !["ai", "font", "revisions"].includes(lastTab)),
+            this.#when(this.#createPartSwitch(), () => this.#hasParts() && !["ai", "font", "theme", "revisions"].includes(lastTab)),
             ...tabs.map(([, , , panel]) => panel));
         editor.addEventListener("focusin", (event) => {
             const field = event.target instanceof Element && event.target.closest(".dc-color-input-combo");
@@ -680,6 +797,282 @@ class StyleEditor {
             readabilityNotice(),
         ]);
     }
+
+    //#region Theme
+
+    get #canHaveTheme() {
+        return this.#stChar.type === CharacterType.CHARACTER;
+    }
+
+    /**
+     * @param {import("../theme/schema.js").Theme?} a
+     * @param {import("../theme/schema.js").Theme?} b
+     */
+    #themesSame(a, b) {
+        return a === b || (!!a && !!b && themesEqual(a, b));
+    }
+
+    /** Whether the theme was changed and not saved. */
+    #isThemePending() {
+        return !this.#themesSame(this.#theme, this.#savedTheme);
+    }
+
+    /**
+     * @param {(theme: import("../theme/schema.js").Theme) => void} update
+     * @param {import("../theme/schema.js").Theme?=} start What it's changed from; the edited theme by default.
+     */
+    #changeTheme(update, start = this.#theme) {
+        if (this.#closed || !start) {
+            return;
+        }
+        const theme = structuredClone(start);
+        update(theme);
+        this.#theme = sanitizeTheme(theme);
+        this.#showThemePreview();
+        this.refresh();
+    }
+
+    /**
+     * The edited theme is shown on the whole page while it has unsaved changes, or while it's previewed on purpose.
+     * Otherwise the page shows what it would without the editor: the character's theme only in its own chat.
+     * A revision's theme is shown while it's previewed.
+     */
+    #showThemePreview() {
+        const revisionTheme = this.#ai.revision?.theme;
+        const wanted = this.#theme && (this.#isThemePending() || (lastTab === "theme" && this.#previewOnPage));
+        const shown = this.#closed ? null : revisionTheme ?? (wanted ? this.#theme : null);
+        const { themeLayer } = this.#services;
+        if (!this.#themesSame(shown, themeLayer.preview)) {
+            themeLayer.preview = shown;
+        }
+    }
+
+    /**
+     * Saves a theme, or removes it, without asking.
+     *
+     * @param {import("../theme/schema.js").Theme?} theme
+     */
+    #storeTheme(theme) {
+        this.#services.store.setTheme(this.#stChar, theme);
+        this.#savedTheme = structuredClone(theme);
+        this.#theme = structuredClone(theme);
+        this.#showThemePreview();
+        this.refresh();
+    }
+
+    /** @returns {Promise<boolean>} Whether it was saved. */
+    async #saveTheme() {
+        if (!this.#theme || !this.#isThemePending() || !await this.#saveRevision("theme")) {
+            return false;
+        }
+        this.#storeTheme(this.#theme);
+        return true;
+    }
+
+    async #removeTheme() {
+        const name = getCharacterInfo(this.#stChar).name || this.#stChar.avatarName;
+        const popup = new Popup(h("div", {}, h("h3", {}, "Remove the theme?"), h("p", {}, h("b", {}, name), "'s chat will use your global theme again.",
+            this.#services.revisions.isAutomatic ? " It's saved as a revision first." : "")), POPUP_TYPE.CONFIRM, "", {
+            okButton: "Remove", cancelButton: "Cancel", defaultResult: POPUP_RESULT.CANCELLED,
+        });
+        popup.dlg.classList.add("dc-reset-popup", PROTECTED_CLASS);
+        if (await popup.show() === POPUP_RESULT.AFFIRMATIVE && await this.#saveRevision("theme")) {
+            this.#storeTheme(null);
+        }
+    }
+
+    /** @returns {boolean} Whether the character's saved theme shows on the page anyway, without a preview. */
+    #isThemeShownAnyway() {
+        return this.#savedTheme !== null && this.#services.store.core.themes.enabled && !isInGroupChat()
+            && getCurrentCharacter()?.uid === this.#stChar.uid;
+    }
+
+    /** @returns {string} What the page shows, and why. */
+    #describeThemeShown() {
+        const name = getCharacterInfo(this.#stChar).name || this.#stChar.avatarName;
+        if (!this.#theme) {
+            return "";
+        }
+        if (this.#ai.revision?.theme) {
+            return "The page shows the theme of the revision you're previewing.";
+        }
+        if (this.#isThemePending()) {
+            return "The whole page previews your unsaved changes. Save keeps them; closing the editor asks first.";
+        }
+        if (this.#isThemeShownAnyway()) {
+            return `The page shows this theme, as ${name}'s chat is open.`;
+        }
+        if (lastTab === "theme" && this.#previewOnPage) {
+            return "Previewed on the whole page while this tab is open.";
+        }
+        if (!this.#services.store.core.themes.enabled) {
+            return "Not shown on the page: character themes are turned off (/dc-themes on turns them on).";
+        }
+        return `Not shown on the page right now: it shows while ${name}'s own chat is open.`;
+    }
+
+    /** Asks for a name, and keeps the edited theme under it. */
+    async #saveThemeCopy() {
+        const { store, notify } = this.#services;
+        const theme = this.#theme;
+        if (!theme) {
+            return;
+        }
+        const suggestion = getCharacterInfo(this.#stChar).name || this.#stChar.avatarName;
+        const answer = await askText("Save a copy", "A name for it. It's kept in this extension, for any character, and isn't added to SillyTavern's UI themes.", suggestion);
+        const name = toSavedThemeName(answer);
+        if (!name) {
+            return;
+        }
+        if (store.getSavedTheme(name)) {
+            const popup = new Popup(h("div", {}, h("h3", {}, "Replace it?"), h("p", {}, "There's already a saved theme called ", h("b", {}, name), ".")), POPUP_TYPE.CONFIRM, "", {
+                okButton: "Replace", cancelButton: "Cancel", defaultResult: POPUP_RESULT.CANCELLED,
+            });
+            popup.dlg.classList.add("dc-reset-popup", PROTECTED_CLASS);
+            if (await popup.show() !== POPUP_RESULT.AFFIRMATIVE) {
+                return;
+            }
+        }
+        if (store.setSavedTheme(name, theme)) {
+            notify(`Saved a copy as “${name}”.`, "success");
+        }
+        else {
+            notify(`There's room for ${MAX_SAVED_THEMES} saved themes. Delete one first.`, "error");
+        }
+        this.refresh();
+    }
+
+    /** @param {string} name */
+    async #deleteSavedTheme(name) {
+        const popup = new Popup(h("div", {}, h("h3", {}, "Delete the saved theme?"), h("p", {}, h("b", {}, name), " is deleted for all characters. Characters using it keep their own copy.")), POPUP_TYPE.CONFIRM, "", {
+            okButton: "Delete", cancelButton: "Cancel", defaultResult: POPUP_RESULT.CANCELLED,
+        });
+        popup.dlg.classList.add("dc-reset-popup", PROTECTED_CLASS);
+        if (await popup.show() === POPUP_RESULT.AFFIRMATIVE) {
+            this.#services.store.setSavedTheme(name, null);
+            this.refresh();
+        }
+    }
+
+    /**
+     * Makes a saved theme this character's theme, or removes it. Saved at once, like the other switches.
+     *
+     * @param {string} name
+     * @param {boolean} on
+     */
+    async #toggleSavedTheme(name, on) {
+        const theme = on ? this.#services.store.getSavedTheme(name) : null;
+        if (this.#isThemePending()) {
+            const popup = new Popup(h("div", {}, h("h3", {}, "Discard your theme changes?"), h("p", {}, "They aren't saved yet.")), POPUP_TYPE.CONFIRM, "", {
+                okButton: "Discard", cancelButton: "Cancel", defaultResult: POPUP_RESULT.CANCELLED,
+            });
+            popup.dlg.classList.add("dc-reset-popup", PROTECTED_CLASS);
+            if (await popup.show() !== POPUP_RESULT.AFFIRMATIVE) {
+                this.refresh();
+                return;
+            }
+        }
+        if ((on && !theme) || !await this.#saveRevision("theme")) {
+            this.refresh();
+            return;
+        }
+        this.#storeTheme(theme);
+    }
+
+    #createSavedThemes() {
+        const { store } = this.#services;
+        const list = h("div", { class: "dc-saved-themes" });
+        /** The switch of each saved theme, rebuilt only when the names change. @type {Map<string, HTMLInputElement>} */
+        let switches = new Map();
+        let shownNames = "";
+        const sync = () => {
+            const names = store.listSavedThemes();
+            if (names.join("\n") !== shownNames) {
+                shownNames = names.join("\n");
+                switches = new Map();
+                list.replaceChildren(...(names.length === 0
+                    ? [this.#hint("None yet. Save a copy to keep a theme for later, or to use it for other characters.")]
+                    : names.map(name => {
+                        const input = h("input", { type: "checkbox", role: "switch" });
+                        input.addEventListener("change", () => this.#toggleSavedTheme(name, input.checked));
+                        switches.set(name, input);
+                        return h("div", { class: "dc-saved-theme" },
+                            h("label", { class: "dc-saved-theme-switch", title: `On: “${name}” is this character's theme. Off: their chat uses your global theme.` },
+                                input, h("span", { class: "dc-saved-theme-name" }, name)),
+                            this.#safe(createButton("fa-trash-can", "", `Delete “${name}”. Asks first.`, () => this.#deleteSavedTheme(name))));
+                    })));
+            }
+            for (const [name, input] of switches) {
+                input.checked = this.#savedTheme !== null && this.#themesSame(this.#savedTheme, store.getSavedTheme(name));
+            }
+        };
+        this.#controls.push({ element: list, sync });
+        sync();
+        return h("div", { class: "dc-theme-group" },
+            h("h4", {}, "Saved themes"),
+            this.#hint("Kept in this extension, for any character; they don't appear in SillyTavern's UI themes. Switching one on makes it this character's theme. It's on while their theme is exactly that one."),
+            list,
+            h("div", { class: "dc-button-row" },
+                this.#when(createButton("fa-copy", "Save a copy…", "Keep this theme under a name, for later or for other characters.", () => this.#saveThemeCopy()), () => this.#theme !== null),
+                this.#when(createButton("fa-file-export", "Export file…", "Save it as a SillyTavern theme file (.json), to share it or import it into SillyTavern yourself.", () => {
+                    if (this.#theme) {
+                        exportThemeFile(this.#theme, getCharacterInfo(this.#stChar).name || this.#stChar.avatarName);
+                    }
+                }), () => this.#theme !== null)));
+    }
+
+    #createThemeTab() {
+        const { store } = this.#services;
+        const name = getCharacterInfo(this.#stChar).name || this.#stChar.avatarName;
+        const { element, controls } = createThemeControls({
+            get: () => this.#theme ?? fromStTheme(power_user), change: update => this.#changeTheme(update), notify: this.#services.notify,
+        });
+        controls.forEach(control => this.#controls.push(control));
+        const hasTheme = () => this.#theme !== null;
+
+        const status = h("small", { class: "dc-hint dc-theme-status" });
+        this.#controls.push({
+            element: status, sync: () => {
+                status.textContent = this.#describeThemeShown();
+                status.classList.toggle("dc-hint-warn", this.#isThemePending());
+            },
+        });
+        const previewButton = createButton("fa-eye", "Preview on page", "", () => {
+            this.#previewOnPage = !this.#previewOnPage;
+            this.#showThemePreview();
+            this.refresh();
+        });
+        this.#controls.push({
+            element: previewButton, sync: () => {
+                const label = /** @type {HTMLElement} */ (previewButton.querySelector("span"));
+                label.textContent = this.#previewOnPage ? "Stop preview" : "Preview on page";
+                previewButton.title = this.#previewOnPage ? "Show the page as it would be without the editor." : "Show this theme on the whole page while this tab is open.";
+                previewButton.setAttribute("aria-pressed", String(this.#previewOnPage));
+            },
+        });
+
+        return this.#panel(h("div", { class: "dc-group-body" },
+            this.#hint("A theme changes all of SillyTavern while ", h("b", {}, name), "'s own chat is open: colors, layout, effects and its own CSS. Group chats and other chats keep your global theme."),
+            this.#when(h("div", { class: "dc-button-row" },
+                this.#hint("No theme yet, so their chat uses your global theme."),
+                createButton("fa-plus", "Make a theme", "Starts from your current global theme.", () => this.#changeTheme(() => { }, fromStTheme(power_user)))), () => !hasTheme()),
+            this.#when(h("div", { class: "dc-theme-actions" },
+                status,
+                h("div", { class: "dc-button-row" },
+                    this.#when(previewButton, () => !this.#isThemePending() && !this.#isThemeShownAnyway() && !this.#ai.revision?.theme),
+                    this.#when(createButton("fa-floppy-disk", "Save", "Save it as this character's theme.", () => this.#saveTheme()), () => this.#isThemePending()),
+                    this.#when(this.#safe(createButton("fa-rotate-left", "Undo theme changes", "Go back to the saved theme.", () => {
+                        this.#theme = structuredClone(this.#savedTheme);
+                        this.#showThemePreview();
+                        this.refresh();
+                    })), () => this.#isThemePending()),
+                    this.#when(this.#safe(createButton("fa-trash-can", "Remove theme", "Their chat uses your global theme again. Asks first.", () => this.#removeTheme())), () => this.#savedTheme !== null))),
+            hasTheme),
+            this.#when(element, hasTheme),
+            this.#createSavedThemes()));
+    }
+
+    //#endregion Theme
 
     /** Shown while other text is hard to read on the bubbles. */
     #createReadabilityNotice() {

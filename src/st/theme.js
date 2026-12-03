@@ -14,7 +14,8 @@ const SAMPLE_SIZE = 16;
 const wallpapers = new Map();
 /** @type {(() => void)[]} */
 const listeners = [];
-function notify() {
+/** Tells everyone who depends on the theme's colors that they may have changed, like when a theme layer changes. */
+export function notify() {
     // Loads it if it's new, so it's known when it's needed.
     getWallpaper();
     listeners.forEach(listener => listener());

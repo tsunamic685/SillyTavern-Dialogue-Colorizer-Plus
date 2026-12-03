@@ -38,6 +38,10 @@ export function createDefaultCore() {
             /** How many automatic revisions each character keeps; 0 saves none. */
             keep: DEFAULT_KEPT_REVISIONS,
         },
+        themes: {
+            /** Show characters' themes in their chats. Off is the way out if a theme makes the interface unusable. */
+            enabled: true,
+        },
         ai: createDefaultAi(),
     };
 }
@@ -53,7 +57,7 @@ export function normalizeCustomFps(fps) {
  */
 export function sanitizeCore(raw) {
     const defaults = createDefaultCore();
-    const { animation, readability, fonts, revisions, ai } = raw ?? {};
+    const { animation, readability, fonts, revisions, themes, ai } = raw ?? {};
     const customFps = animation?.customFps === true;
     const fps = Number(animation?.fps ?? defaults.animation.fps);
     return {
@@ -71,6 +75,9 @@ export function sanitizeCore(raw) {
         },
         revisions: {
             keep: Math.round(toNumber(revisions?.keep, 0, MAX_KEPT_REVISIONS, defaults.revisions.keep)),
+        },
+        themes: {
+            enabled: typeof themes?.enabled === "boolean" ? themes.enabled : defaults.themes.enabled,
         },
         ai: sanitizeAi(ai),
     };

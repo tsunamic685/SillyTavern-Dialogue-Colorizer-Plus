@@ -20,6 +20,8 @@ import { getContext } from "./st/host.js";
  * @property {string[]} aiStrengths
  * @property {string[]} gradientModes
  * @property {string[]} animationStyles
+ * @property {() => boolean} getThemesEnabled
+ * @property {(enabled: boolean) => void} setThemesEnabled
  */
 
 const RESET_WORDS = ["reset", "default", "none", "clear"];
@@ -35,7 +37,7 @@ function warn(message) {
 }
 
 /**
- * Registers `/dc-color`, `/dc-gradient` and `/dc-suggest`. Does nothing on SillyTavern versions without
+ * Registers `/dc-color`, `/dc-gradient`, `/dc-suggest` and `/dc-themes`. Does nothing on SillyTavern versions without
  * the slash command parser.
  *
  * @param {SlashCommandApi} api
@@ -103,6 +105,33 @@ export function registerSlashCommands(api) {
                 api.setDialogueColor(stChar, RESET_WORDS.includes(value.toLowerCase()) ? null : value);
             }
             return await api.getDialogueColor(stChar);
+        }),
+    }));
+
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: "dc-themes",
+        helpString: `
+            <div>Turns characters' themes on or off (Dialogue Colorizer). Off shows your global theme everywhere, which is the way back if a character's theme makes the interface hard to use.</div>
+            <div>Pass <code>on</code>, <code>off</code> or <code>toggle</code>, or nothing to get whether they're on.</div>
+            <div><strong>Example:</strong> <pre><code>/dc-themes off</code></pre></div>`,
+        unnamedArgumentList: [
+            SlashCommandArgument.fromProps({
+                description: "on, off or toggle.",
+                typeList: [ARGUMENT_TYPE.STRING],
+                isRequired: false,
+                enumList: ["on", "off", "toggle"],
+            }),
+        ],
+        returns: "'on' or 'off'.",
+        callback: safe((_args, value) => {
+            const word = value.toLowerCase();
+            if (word) {
+                if (!["on", "off", "toggle"].includes(word)) {
+                    throw new Error(`Use on, off or toggle, not '${value}'.`);
+                }
+                api.setThemesEnabled(word === "toggle" ? !api.getThemesEnabled() : word === "on");
+            }
+            return api.getThemesEnabled() ? "on" : "off";
         }),
     }));
 
