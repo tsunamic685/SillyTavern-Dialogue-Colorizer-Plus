@@ -35,3 +35,11 @@ export function getCharacterInfo(stChar) {
         scenario: character?.scenario ?? character?.data?.scenario ?? "",
     };
 }
+
+/**
+ * @param {STCharacter} stChar
+ * @returns {string} Its name, or its avatar's file name if it has none.
+ */
+export function getDisplayName(stChar) {
+    return getCharacterInfo(stChar).name || stChar.avatarName;
+}

@@ -34,6 +34,9 @@ function collectFamilies(sheet, families) {
 }
 
 /** Finds out about the fonts of the current theme, including ones imported by its custom CSS. */
+/** The style elements of the theme's CSS, by id. */
+const THEME_STYLE_IDS = ["custom-style", "xdc-global-css", "xdc-theme-css", "xdc-theme-fonts"];
+
 export class ThemeFonts {
     /** @type {(() => void)[]} */
     #listeners = [];
@@ -48,9 +51,13 @@ export class ThemeFonts {
         this.#update();
     }
 
-    /** SillyTavern's element for the custom CSS of themes. @returns {HTMLStyleElement?} */
-    get #customStyle() {
-        return /** @type {HTMLStyleElement?} */ (document.getElementById("custom-style"));
+    /**
+     * The theme's CSS: SillyTavern's Custom CSS, and that of a character's theme with the copies the extension shows.
+     *
+     * @returns {HTMLStyleElement[]}
+     */
+    get #themeStyles() {
+        return /** @type {HTMLStyleElement[]} */ (THEME_STYLE_IDS.map(id => document.getElementById(id)).filter(Boolean));
     }
 
     /** @param {() => void} listener Called when the theme's fonts may have changed. */
@@ -81,7 +88,7 @@ export class ThemeFonts {
     #findFamilies() {
         const known = new Set(this.#getOwnFamilies());
         for (const sheet of document.styleSheets) {
-            if (sheet.ownerNode !== this.#customStyle) {
+            if (!this.#themeStyles.includes(/** @type {any} */ (sheet.ownerNode))) {
                 collectFamilies(sheet, known);
             }
         }
@@ -89,44 +96,58 @@ export class ThemeFonts {
         const families = [...document.fonts].filter(font => font.status !== "error").map(font => unquote(font.family)).filter(family => !family.startsWith("xdc-preview "));
         // A theme may import a family that is also known from elsewhere.
         const custom = new Set();
-        if (this.#customStyle?.sheet) {
-            collectFamilies(this.#customStyle.sheet, custom);
+        for (const style of this.#themeStyles) {
+            if (style.sheet) {
+                collectFamilies(style.sheet, custom);
+            }
         }
         return [...new Set(families.filter(family => !known.has(family) || custom.has(family)))].sort();
     }
 
     /** Waits until style sheets imported by the theme have been loaded, so their fonts are known. */
     async whenReady() {
-        const style = this.#customStyle;
-        const isLoading = style?.sheet && [...style.sheet.cssRules].some(rule => rule instanceof CSSImportRule && !rule.styleSheet);
-        if (style && isLoading) {
-            await new Promise(resolve => {
-                style.addEventListener("load", resolve, { once: true });
-                style.addEventListener("error", resolve, { once: true });
-                setTimeout(resolve, IMPORT_TIMEOUT);
-            });
-        }
+        await Promise.all(this.#themeStyles.map(async style => {
+            /** @type {CSSRule[]} */
+            let rules = [];
+            try {
+                rules = [...(style.sheet?.cssRules ?? [])];
+            }
+            catch {
+                return;
+            }
+            if (rules.some(rule => rule instanceof CSSImportRule && !rule.styleSheet)) {
+                await new Promise(resolve => {
+                    style.addEventListener("load", resolve, { once: true });
+                    style.addEventListener("error", resolve, { once: true });
+                    setTimeout(resolve, IMPORT_TIMEOUT);
+                });
+            }
+        }));
     }
 
     #observe() {
-        /** @type {Element?} */
-        let observed = null;
+        /** @type {WeakSet<Element>} */
+        const observed = new WeakSet();
         const content = new MutationObserver(() => this.#update());
         const attach = () => {
-            const style = this.#customStyle;
-            if (style && style !== observed) {
-                observed = style;
-                content.observe(style, { childList: true, characterData: true, subtree: true });
-                // Also fires after everything it imports has been loaded.
-                style.addEventListener("load", () => {
-                    this.#lastCss = "";
+            for (const style of this.#themeStyles) {
+                if (!observed.has(style)) {
+                    observed.add(style);
+                    content.observe(style, { childList: true, characterData: true, subtree: true });
+                    // Also fires after everything it imports has been loaded.
+                    style.addEventListener("load", () => {
+                        this.#lastCss = "";
+                        this.#update();
+                    });
                     this.#update();
-                });
-                this.#update();
+                }
             }
         };
         attach();
-        new MutationObserver(attach).observe(document.head, { childList: true });
+        // SillyTavern's is in the head; the extension's are added to the body.
+        const added = new MutationObserver(attach);
+        added.observe(document.head, { childList: true });
+        added.observe(document.body, { childList: true });
         document.fonts.addEventListener("loadingerror", () => {
             this.#listKey = "";
             this.#listeners.forEach(listener => listener());
@@ -146,7 +167,7 @@ export class ThemeFonts {
         // Messages can have a font of their own in themes, but that of this extension must not be picked up.
         const unstyled = document.querySelector("#chat .mes .mes_block");
         const font = getComputedStyle(unstyled ?? chat).fontFamily;
-        const css = this.#customStyle?.textContent ?? "";
+        const css = this.#themeStyles.map(style => `${style.media}|${style.textContent}`).join("\n");
         if (font !== this.#lastFont) {
             this.#lastFont = font;
             // Not only the chat: the preview in the editor uses it too.

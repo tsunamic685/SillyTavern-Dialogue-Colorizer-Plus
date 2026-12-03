@@ -444,57 +444,103 @@ export function closeOpenBlocks(text) {
     return depth > 0 ? `${text.replace(/\s*$/, "")}${"\n}".repeat(depth)}\n` : text;
 }
 
-/** At-rules that hold style rules, which are scoped too. */
+/** At-rules that hold style rules, whose rules are rewritten too. */
 const GROUPING_AT_RULES = new Set(["media", "supports", "container", "layer", "document", "-moz-document", "starting-style"]);
 
-/** @param {string} selector A selector list. */
-function rootToScope(selector) {
-    // Inside `@scope`, rules only match below its root, unless they say `:scope`.
-    return selector
-        .replace(/(^|[\s>+~,(])(?:html)?:root(?![\w-])/gi, "$1:scope")
-        .replace(/(^|[\s>+~,(])html(?![\w-])/gi, "$1:scope");
+/** Pseudo-elements that may be written with one colon. */
+const LEGACY_PSEUDO_ELEMENT = /^:(before|after|first-line|first-letter)(?![\w-])/i;
+
+/**
+ * @param {string} selector One complex selector.
+ * @returns {number} Where its pseudo-element starts, like `::before`; its length if it has none.
+ */
+function findPseudoElement(selector) {
+    let depth = 0;
+    for (let i = 0; i < selector.length; i++) {
+        const char = selector[i];
+        if (char === "\\") {
+            i++;
+        }
+        else if (char === "\"" || char === "'") {
+            i = skipString(selector, i) - 1;
+        }
+        else if (char === "(" || char === "[") {
+            depth++;
+        }
+        else if ((char === ")" || char === "]") && depth > 0) {
+            depth--;
+        }
+        else if (depth === 0 && char === ":" && (selector[i + 1] === ":" || LEGACY_PSEUDO_ELEMENT.test(selector.slice(i)))) {
+            return i;
+        }
+    }
+    return selector.length;
+}
+
+/**
+ * @param {string} list A selector list.
+ * @param {string} exclusion Added to the subject of each selector, like `:not(:where(.x))`.
+ */
+function excludeFromSelectors(list, exclusion) {
+    const selectors = [];
+    let depth = 0;
+    let start = 0;
+    for (let i = 0; i <= list.length; i++) {
+        const char = list[i];
+        if (char === "\\") {
+            i++;
+        }
+        else if (char === "\"" || char === "'") {
+            i = skipString(list, i) - 1;
+        }
+        else if (char === "(" || char === "[") {
+            depth++;
+        }
+        else if ((char === ")" || char === "]") && depth > 0) {
+            depth--;
+        }
+        else if (i === list.length || (char === "," && depth === 0)) {
+            const selector = list.slice(start, i).trim();
+            const at = findPseudoElement(selector);
+            selectors.push(`${selector.slice(0, at)}${exclusion}${selector.slice(at)}`);
+            start = i + 1;
+        }
+    }
+    return selectors.join(", ");
 }
 
 /**
  * @param {string} text
- * @returns {{ outside: string, inside: string }} What can't be in `@scope`, and what can.
+ * @param {string} exclusion
+ * @returns {string}
  */
-function splitForScope(text) {
-    let outside = "";
-    let inside = "";
+function excludeIn(text, exclusion) {
+    let result = "";
+    let last = 0;
     for (const item of parseCss(text)) {
-        const source = text.slice(item.start, item.end);
         if (item.kind === "rule") {
-            inside += `${rootToScope(text.slice(item.start, item.selectorEnd))}${text.slice(item.selectorEnd, item.end)}\n`;
+            const selector = withoutComments(text.slice(item.selectorStart, item.selectorEnd));
+            result += text.slice(last, item.selectorStart) + excludeFromSelectors(selector, exclusion);
+            last = item.selectorEnd;
         }
-        else if (item.kind === "at" && GROUPING_AT_RULES.has(item.name) && source.endsWith("}")) {
+        else if (item.kind === "at" && GROUPING_AT_RULES.has(item.name) && text[item.end - 1] === "}") {
             const open = findTopLevel(text, item.start, item.end, "{");
-            const head = text.slice(item.start, open);
-            const inner = splitForScope(text.slice(open + 1, item.end - 1));
-            if (inner.outside.trim()) {
-                outside += `${head}{\n${inner.outside}}\n`;
-            }
-            if (inner.inside.trim()) {
-                inside += `${head}{\n${inner.inside}}\n`;
-            }
+            result += text.slice(last, open + 1) + excludeIn(text.slice(open + 1, item.end - 1), exclusion);
+            last = item.end - 1;
         }
-        else if (item.kind === "at") {
-            // Imports, fonts and animations, which apply to the whole page anyway.
-            outside += `${source}\n`;
-        }
-        // Text that isn't a rule is left out: a stray `}` would end the scope early.
     }
-    return { outside, inside };
+    return result + text.slice(last);
 }
 
 /**
  * Keeps CSS from applying to some elements, like the extension's own popups, so a theme can't make them unusable.
+ * Each selector only gets `:not(:where(…))`, which adds no specificity, so everything else applies exactly as
+ * before, in the same order. Everything else, like imports and animations, stays as it is.
  *
  * @param {string} text
  * @param {string} boundary A selector of what's left out, with everything inside it.
  * @returns {string}
  */
-export function scopeCss(text, boundary) {
-    const { outside, inside } = splitForScope(text);
-    return inside.trim() ? `${outside}@scope (:root) to (${boundary}) {\n${inside}}\n` : outside;
+export function excludeFromCss(text, boundary) {
+    return excludeIn(text, `:not(:where(${boundary}, ${boundary} *))`);
 }

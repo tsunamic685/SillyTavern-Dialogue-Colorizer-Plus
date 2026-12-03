@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addAtRule, addRule, getRules, parseCss, removeDeclaration, removeRule, scopeCss, setDeclaration, setSelector } from "../src/theme/css-model.js";
+import { addAtRule, addRule, getRules, parseCss, removeDeclaration, removeRule, excludeFromCss, setDeclaration, setSelector } from "../src/theme/css-model.js";
 import { describeSelector, describeThemeColor, formatShadows, getPropertyInfo, listKeyframes, listOutsideSites, parseLength, parseShadows } from "../src/theme/css-values.js";
 
 const CSS = `@import url(https://fonts.example.com/css2?family=Some+Font&display=swap);
@@ -109,22 +109,19 @@ test("values are shown as controls where they can be", () => {
     assert.deepEqual(listOutsideSites(CSS + ".x { background: url('https://img.example.org/a.png') }"), ["fonts.example.com", "img.example.org"]);
 });
 
-test("a theme's CSS can be kept off the extension's popups", () => {
-    const scoped = scopeCss(CSS + "@media (max-width: 1000px) { :root { --x: 1 } @font-face { font-family: F; } .y { color: blue } }\n}\n", ".dc-protected");
-    // What can't be scoped comes first, imports before anything else.
-    assert.ok(scoped.startsWith("@import url(https://fonts.example.com"));
-    const [outside, inside] = scoped.split("@scope (:root) to (.dc-protected) {");
-    assert.match(outside, /@keyframes glow/);
-    assert.match(outside, /@media \(max-width: 1000px\) \{\n@font-face/);
-    // Rules on the root still apply to it, as `:scope`.
-    assert.match(inside, /^:scope \{\n--avatar-base-width:70px;/m);
-    assert.match(inside, /@media \(max-width: 1000px\) \{\n:scope \{ --x: 1 \}\n\.y \{ color: blue \}/);
-    assert.match(inside, /\.mes_text q \{ text-shadow/);
-    // A stray `}` can't end the scope early: it's one block, to the end.
-    const last = parseCss(scoped).at(-1);
-    assert.deepEqual([last?.kind, last?.name, last?.end], ["at", "scope", scoped.trimEnd().length]);
-    assert.equal(scopeCss("html body .a, :root .b, .html-c {}", "x"), "@scope (:root) to (x) {\n:scope body .a, :scope .b, .html-c {}\n}\n");
-    assert.equal(scopeCss("@import url(a.css);", "x"), "@import url(a.css);\n");
+test("a theme's CSS can be kept off the extension's popups, without changing what wins elsewhere", () => {
+    const not = ":not(:where(.p, .p *))";
+    const css = CSS + "@media (max-width: 1000px) { .y { color: blue } @font-face { font-family: F; } }\n}\n.unclosed { color: red";
+    const result = excludeFromCss(css, ".p");
+    // Only selectors change: everything else, mistakes included, is kept exactly.
+    assert.equal(result.replaceAll(not, ""), css);
+    assert.ok(result.startsWith("@import url(https://fonts.example.com"));
+    assert.ok(result.includes(`.mes_text q${not} { text-shadow`));
+    assert.ok(result.includes(`@media (max-width: 1000px) { .y${not} { color: blue }`));
+    // Pseudo-elements stay last, and commas inside brackets aren't separators.
+    assert.equal(excludeFromCss(".a::before, .b:hover::-webkit-scrollbar, .c:after, [x=\"1,2::3\"] {}", ".p"),
+        `.a${not}::before, .b:hover${not}::-webkit-scrollbar, .c${not}:after, [x="1,2::3"]${not} {}`);
+    assert.equal(excludeFromCss("@import url(a.css);", ".p"), "@import url(a.css);");
 });
 
 test("adding keeps comments, and never adds into a block that isn't closed", () => {

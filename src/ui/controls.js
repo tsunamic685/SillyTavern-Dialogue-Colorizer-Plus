@@ -83,6 +83,18 @@ export function createHoldButton(icon, text, title, onChange) {
     return button;
 }
 
+/**
+ * Marks a button that undoes mistakes, so it stays readable whatever the theme's colors are.
+ *
+ * @template {HTMLElement} T
+ * @param {T} button
+ * @returns {T}
+ */
+export function markSafe(button) {
+    button.classList.add("dc-safe-button");
+    return button;
+}
+
 let nextId = 0;
 /** @returns {string} A unique element id. */
 export function uniqueId() {

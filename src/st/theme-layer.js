@@ -1,4 +1,4 @@
-import { parseCss, scopeCss } from "../theme/css-model.js";
+import { excludeFromCss } from "../theme/css-model.js";
 import { buildThemeCss, fromStTheme, themesEqual } from "../theme/schema.js";
 import { getCharacterInfo } from "./character-info.js";
 import { getCurrentCharacter, isInGroupChat } from "./events.js";
@@ -13,8 +13,6 @@ import { notify as notifyThemeChanged } from "./theme.js";
 /** The extension's own popups and overlays, which a theme's CSS doesn't apply to. */
 export const PROTECTED_CLASS = "dc-protected";
 
-/** Whether CSS can be kept from applying to parts of the page. Without it, a theme's CSS applies everywhere. */
-const CAN_SCOPE = typeof CSSScopeRule !== "undefined";
 
 /**
  * The extension's own popups stay usable whatever a theme or the Custom CSS does to popups, like
@@ -98,28 +96,36 @@ dialog.dc-editor-popup.dc-editor-popup.dc-editor-popup.dc-docked .popup-body {
     opacity: 0.55 !important;
 }`;
 
-/** @type {Map<string, string?>} */
-const scoped = new Map();
+/** @type {Map<string, string>} */
+const protectedCopies = new Map();
 
 /**
- * Keeps CSS off the extension's own popups, if that changes nothing else: CSS the parser doesn't fully understand,
- * like a block that isn't closed, is left as it is.
- *
  * @param {string} css
- * @returns {string?} `null` if it can't be done safely.
+ * @returns {string} The same CSS, except that it leaves the extension's own popups alone.
  */
-function scopeSafely(css) {
-    if (!CAN_SCOPE) {
-        return null;
-    }
-    if (!scoped.has(css)) {
+function protect(css) {
+    let copy = protectedCopies.get(css);
+    if (copy === undefined) {
         // Only the last few are kept: the theme's and the global CSS, as they change.
-        if (scoped.size > 4) {
-            scoped.clear();
+        if (protectedCopies.size > 4) {
+            protectedCopies.clear();
         }
-        scoped.set(css, parseCss(css).some(item => item.kind === "junk") ? null : scopeCss(css, `.${PROTECTED_CLASS}`));
+        copy = excludeFromCss(css, `.${PROTECTED_CLASS}`);
+        protectedCopies.set(css, copy);
     }
-    return scoped.get(css) ?? null;
+    return copy;
+}
+
+/**
+ * Sets a style element's CSS, only if it changed: the browser reads it again, and restyles the page, every time.
+ *
+ * @param {HTMLStyleElement} element
+ * @param {string} css
+ */
+function setCss(element, css) {
+    if (element.textContent !== css) {
+        element.textContent = css;
+    }
 }
 
 /**
@@ -127,6 +133,13 @@ function scopeSafely(css) {
  * @returns {string} What dialogue styles depend on: the colors and how messages are shown.
  */
 const getStyleKey = (theme) => theme ? JSON.stringify([theme.colors, theme.chatStyle, theme.shadowWidth, theme.shadows]) : "";
+
+/**
+ * @param {Theme?} a
+ * @param {Theme?} b
+ * @returns {boolean} Whether dialogue styles may look different: the CSS can set the theme's variables too.
+ */
+const affectsStyles = (a, b) => getStyleKey(a) !== getStyleKey(b) || a?.css !== b?.css;
 
 /** The body classes SillyTavern sets for its settings, by what turns each on. */
 const BODY_CLASSES = /** @type {[string, (theme: Theme) => boolean][]} */ ([
@@ -300,12 +313,12 @@ export class ThemeLayer {
         if (this.#shown && this.#shown[1] === globalCss && this.#shown[2] === protecting && themesEqual(this.#shown[0], theme)) {
             return;
         }
-        // Dialogue styles are worked out again only when what they depend on changed, not on every edit of the CSS.
-        const styleChanged = getStyleKey(theme) !== getStyleKey(this.#applied);
+        // Dialogue styles are worked out again only when what they depend on may have changed, not when blur does.
+        const styleChanged = affectsStyles(theme, this.#applied);
         this.#shown = [theme, globalCss, protecting];
         this.#applied = theme;
-        this.#style.textContent = theme ? buildThemeCss(theme) : "";
-        this.#css.textContent = !theme ? "" : (protecting && scopeSafely(theme.css)) || theme.css;
+        setCss(this.#style, theme ? buildThemeCss(theme) : "");
+        setCss(this.#css, !theme ? "" : (protecting ? protect(theme.css) : theme.css));
         this.#setBodyClasses(theme ?? fromStTheme(power_user));
         this.#setGlobalCss(element, globalCss, !theme, protecting);
         if (styleChanged) {
@@ -369,24 +382,24 @@ export class ThemeLayer {
      */
     #setGlobalCss(element, css, on, protecting) {
         if (!element) {
-            this.#global.textContent = "";
+            setCss(this.#global, "");
             this.#note.hidden = on;
             return;
         }
         // While an editor is open, a copy that leaves its popups alone is shown instead, where the original is, so
         // it's in the same order among the other style sheets.
-        const copy = on && protecting ? scopeSafely(css) : null;
+        const copy = on && protecting ? protect(css) : null;
         if (copy !== null && element.nextElementSibling !== this.#global) {
             element.after(this.#global);
         }
-        this.#global.textContent = copy ?? "";
+        setCss(this.#global, copy ?? "");
         if (on && copy === null) {
             element.removeAttribute("media");
         }
         else {
             element.media = "not all";
         }
-        this.#fonts.textContent = on ? "" : collectFontRules(element);
+        setCss(this.#fonts, on ? "" : collectFontRules(element));
         this.#note.hidden = on;
     }
 }

@@ -256,9 +256,11 @@ function registerEvents() {
 
     on(event_types.CHAT_CHANGED, () => {
         styleSheets.schedule(CHARACTER);
-        fontLoader.theme.refresh();
-        // Its theme, or the global one again.
+        // Its theme, or the global one again. Its fonts are noticed when its CSS is shown.
         themeLayer.update();
+        fontLoader.theme.refresh();
+        // A docked editor stays open, and says whether the character's theme is shown.
+        refreshOpenEditor();
     });
     // Members can be added to/removed from a group without the chat changing.
     on(event_types.GROUP_UPDATED, () => styleSheets.schedule(CHARACTER, 250));

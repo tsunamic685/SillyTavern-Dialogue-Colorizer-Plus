@@ -1,10 +1,9 @@
-import { clearHighlight } from "./element-picker.js";
+import { showEditorPopup } from "./editor-popup.js";
 import { listGlobalThemeNames, saveGlobalTheme, toThemeName } from "../st/global-themes.js";
 import { power_user, Popup, POPUP_TYPE } from "../st/host.js";
 import { fromStTheme, sanitizeTheme } from "../theme/schema.js";
 import { PROTECTED_CLASS } from "../st/theme-layer.js";
-import { createButton, createHoldButton, h } from "./controls.js";
-import { createDock } from "./dock.js";
+import { createButton, createHoldButton, h, markSafe } from "./controls.js";
 import { createThemeControls } from "./theme-controls.js";
 
 /**
@@ -84,10 +83,7 @@ async function openGlobalThemeEditor(themeLayer, notify) {
         themeLayer.setPreview(owner, theme);
         controls.forEach(control => control.sync());
     });
-    for (const button of [compare, undo]) {
-        button.classList.add("dc-safe-button");
-    }
-    const actions = h("div", { class: "dc-button-row dc-editor-actions" }, compare, undo);
+    const actions = h("div", { class: "dc-button-row dc-editor-actions" }, markSafe(compare), markSafe(undo));
     const content = h("div", { class: "dc-editor" },
         h("div", { class: "dc-editor-header" }, h("h3", { class: "dc-editor-title" }, "New theme"), actions),
         h("small", { class: "dc-hint" }, "Starts from your current theme, its Custom CSS included, and is only a preview until you save it. Closing without saving changes nothing."),
@@ -95,24 +91,13 @@ async function openGlobalThemeEditor(themeLayer, notify) {
         h("div", { class: "dc-button-row" }, save));
 
     popup = new Popup(content, POPUP_TYPE.TEXT, "", { okButton: "Close", wide: true, large: false, allowVerticalScrolling: true, leftAlign: true });
-    popup.dlg.classList.add("dc-editor-popup", "dc-theme-popup", PROTECTED_CLASS);
+    popup.dlg.classList.add("dc-theme-popup");
     // The preview shows what's saved: without the Custom CSS too.
     themeLayer.setPreview(owner, theme);
-    /** @type {import("./dock.js").Dock?} */
-    let dock = null;
-    const endProtection = themeLayer.protect();
     try {
-        const shown = popup.show();
-        dock = createDock(popup.dlg);
-        actions.prepend(dock.button);
-        dock.restore();
-        await shown;
+        await showEditorPopup(popup, themeLayer, actions);
     }
     finally {
-        endProtection();
-        clearHighlight();
-        dock?.destroy();
-        themeLayer.compare(undefined);
         themeLayer.setPreview(owner, undefined);
     }
 }

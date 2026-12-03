@@ -1,5 +1,5 @@
+import { showEditorPopup } from "./editor-popup.js";
 import { askText } from "./ask.js";
-import { clearHighlight } from "./element-picker.js";
 import { ColorSource, FontSource, GradientSource, GradientType, MAX_GRADIENT_COLORS, MIN_GRADIENT_COLORS, OtherTextSource } from "../style/constants.js";
 import { ANIMATIONS, BUBBLE_ANIMATIONS, BUBBLE_EFFECTS, EFFECTS } from "../style/layers.js";
 import { createDefaultBubble, createDefaultStyle, toFontFamily, isDefaultStyle, stylesEqual } from "../style/schema.js";
@@ -7,11 +7,10 @@ import { createSeparateBubble, getBubblePalette, getOtherTextContrast, resolveDi
 import { ExColor } from "../lib/ExColor.js";
 import { DEFAULT_COLOR_HEX } from "../style/constants.js";
 import { power_user, Popup, POPUP_RESULT, POPUP_TYPE } from "../st/host.js";
-import { getCharacterInfo } from "../st/character-info.js";
+import { getCharacterInfo, getDisplayName } from "../st/character-info.js";
 import { getAvatarPalette } from "../st/palettes.js";
 import { CharacterType, STCharacter } from "../st/STCharacter.js";
-import { colorFields, createButton, createCheckbox, createColorInput, createHoldButton, createRange, createRow, createSelect, h, uniqueId } from "./controls.js";
-import { createDock } from "./dock.js";
+import { colorFields, markSafe, createButton, createCheckbox, createColorInput, createHoldButton, createRange, createRow, createSelect, h, uniqueId } from "./controls.js";
 import { PROTECTED_CLASS } from "../st/theme-layer.js";
 import { COMMON_FONTS, guessFallback } from "../fonts/fallbacks.js";
 import { CONCERNS } from "../ai/concerns.js";
@@ -205,9 +204,7 @@ class StyleEditor {
         });
         this.#resetButton = createButton("fa-eraser", "Reset", "Reset everything to the default: the avatar's color on dialogue, and nothing else. Asks first.", () => this.#reset());
         this.#compareButton = createHoldButton("fa-code-compare", "Compare", "Hold to see how it looked when you opened the editor.", held => this.#compare(held));
-        for (const button of [this.#undoButton, this.#resetButton, this.#compareButton]) {
-            button.classList.add("dc-safe-button");
-        }
+        [this.#undoButton, this.#resetButton, this.#compareButton].forEach(button => this.#safe(button));
     }
 
     /**
@@ -243,27 +240,16 @@ class StyleEditor {
         styleSheets.editedCharacter = this.#stChar;
         styleSheets.schedule(this.#stChar.type, 0);
 
-        /** @type {import("./dock.js").Dock?} */
-        let dock = null;
-        const endProtection = this.#services.themeLayer.protect();
         try {
             const popup = new Popup(this.#createContent(), POPUP_TYPE.TEXT, "", {
                 okButton: "Done", wide: true, large: false, allowVerticalScrolling: true, leftAlign: true,
                 onClosing: () => this.#confirmClosing(),
             });
-            popup.dlg.classList.add("dc-editor-popup", PROTECTED_CLASS);
             this.refresh();
             this.#revisionList.open();
-            const shown = popup.show();
-            dock = createDock(popup.dlg);
-            this.#actions.prepend(dock.button);
-            dock.restore();
-            await shown;
+            await showEditorPopup(popup, this.#services.themeLayer, this.#actions);
         }
         finally {
-            endProtection();
-            clearHighlight();
-            dock?.destroy();
             this.#compare(false);
             this.#closed = true;
             this.#services.themeLayer.setPreview(this, undefined);
@@ -319,8 +305,7 @@ class StyleEditor {
      * @param {HTMLElement} button
      */
     #safe(button) {
-        button.classList.add("dc-safe-button");
-        return button;
+        return markSafe(button);
     }
 
     /** @param {CharacterStyle?} style Shown without saving it; `null` shows the saved style again. */
@@ -476,7 +461,7 @@ class StyleEditor {
     }
 
     async #reset() {
-        const name = getCharacterInfo(this.#stChar).name || this.#stChar.avatarName;
+        const name = getDisplayName(this.#stChar);
         const text = h("div", {},
             h("p", {}, "All work on ", h("b", {}, name), "'s style will be reset to the default: colors, gradients, animations and effects, of both text and bubbles",
                 this.#savedTheme ? ", and their theme is removed." : (this.#theme ? ", and the theme you're making is discarded." : ".")),
@@ -521,7 +506,7 @@ class StyleEditor {
         const isDefault = isDefaultStyle(this.#style);
         this.#badge.textContent = isDefault ? "Default" : "Customized";
         this.#badge.classList.toggle("dc-badge-muted", isDefault);
-        this.#resetButton.classList.toggle("disabled", isDefault);
+        this.#resetButton.classList.toggle("disabled", isDefault && this.#theme === null);
         this.#undoButton.classList.toggle("disabled", stylesEqual(this.#style, this.#initial) && themesEqual(this.#theme, this.#initialTheme));
         this.#compareButton.classList.toggle("displayNone", stylesEqual(this.#style, this.#initial) && themesEqual(this.#theme, this.#initialTheme));
         this.#previewMessage.classList.toggle("xdc-preview-bubble", this.#style.targets.bubbles);
@@ -607,7 +592,7 @@ class StyleEditor {
     #createPreview() {
         // Styled by the real style sheets, using the same rules as chat messages.
         return h("div", { class: "xdc-preview-mes", "xdc-author_uid": this.#stChar.uid },
-            h("div", { class: "xdc-preview-name" }, getCharacterInfo(this.#stChar).name || this.#stChar.avatarName),
+            h("div", { class: "xdc-preview-name" }, getDisplayName(this.#stChar)),
             h("div", { class: "xdc-preview-text" },
                 h("q", {}, "“Did you hear that? Something's moving out there.”"), " she whispers. ",
                 h("em", {}, "A floorboard creaks near the door."), " ",
@@ -668,7 +653,7 @@ class StyleEditor {
         const avatar = this.#stChar.getAvatarImageThumbnail();
         avatar.className = "dc-editor-avatar";
         avatar.alt = "";
-        const name = getCharacterInfo(this.#stChar).name || this.#stChar.avatarName;
+        const name = getDisplayName(this.#stChar);
         const editor = h("div", { class: "dc-editor" },
             h("div", { class: "dc-editor-header" },
                 avatar, h("h3", { class: "dc-editor-title" }, name), this.#badge,
@@ -719,7 +704,7 @@ class StyleEditor {
         const options = store.listStyled()
             .map(({ type, avatarName }) => STCharacter.tryFromAvatar(type, avatarName))
             .filter(char => char !== null && char.uid !== this.#stChar.uid)
-            .map(char => ({ char, name: getCharacterInfo(char).name || char.avatarName }))
+            .map(char => ({ char, name: getDisplayName(char) }))
             .sort((a, b) => a.name.localeCompare(b.name));
         const select = h("select", { class: "text_pole dc-copy-select", title: "Copy the whole style of another character or persona.", "aria-label": "Copy style from" },
             h("option", { value: "" }, "Copy from…"),
@@ -884,7 +869,7 @@ class StyleEditor {
     }
 
     async #removeTheme() {
-        const name = getCharacterInfo(this.#stChar).name || this.#stChar.avatarName;
+        const name = getDisplayName(this.#stChar);
         const popup = new Popup(h("div", {}, h("h3", {}, "Remove the theme?"), h("p", {}, h("b", {}, name), "'s chat will use your global theme again.",
             this.#services.revisions.isAutomatic ? " It's saved as a revision first." : "")), POPUP_TYPE.CONFIRM, "", {
             okButton: "Remove", cancelButton: "Cancel", defaultResult: POPUP_RESULT.CANCELLED,
@@ -902,7 +887,7 @@ class StyleEditor {
 
     /** @returns {string} What the page shows, and why. */
     #describeThemeShown() {
-        const name = getCharacterInfo(this.#stChar).name || this.#stChar.avatarName;
+        const name = getDisplayName(this.#stChar);
         if (!this.#theme) {
             return "";
         }
@@ -932,7 +917,7 @@ class StyleEditor {
         if (!theme) {
             return;
         }
-        const suggestion = getCharacterInfo(this.#stChar).name || this.#stChar.avatarName;
+        const suggestion = getDisplayName(this.#stChar);
         const answer = await askText("Save a copy", "A name for it. It's kept in this extension, for any character, and isn't added to SillyTavern's UI themes.", suggestion);
         const name = toSavedThemeName(answer);
         if (!name) {
@@ -1045,14 +1030,14 @@ class StyleEditor {
                 this.#when(createButton("fa-copy", "Save a copy…", "Keep this theme under a name, for later or for other characters.", () => this.#saveThemeCopy()), () => this.#theme !== null),
                 this.#when(createButton("fa-file-export", "Export file…", "Save it as a SillyTavern theme file (.json), to share it or import it into SillyTavern yourself.", () => {
                     if (this.#theme) {
-                        exportThemeFile(this.#theme, getCharacterInfo(this.#stChar).name || this.#stChar.avatarName);
+                        exportThemeFile(this.#theme, getDisplayName(this.#stChar));
                     }
                 }), () => this.#theme !== null)));
     }
 
     #createThemeTab() {
         const { store } = this.#services;
-        const name = getCharacterInfo(this.#stChar).name || this.#stChar.avatarName;
+        const name = getDisplayName(this.#stChar);
         const { element, controls } = createThemeControls({
             get: () => this.#theme ?? fromStTheme(power_user), change: update => this.#changeTheme(update), notify: this.#services.notify,
         });

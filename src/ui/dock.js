@@ -1,4 +1,4 @@
-import { createButton } from "./controls.js";
+import { createButton, markSafe } from "./controls.js";
 
 /** Below this width, SillyTavern's side panels cover the whole screen, as on phones. */
 const NARROW = "(max-width: 1000px)";
@@ -76,7 +76,7 @@ export function createDock(dialog) {
         setDocked(!docked);
         setPreference(docked);
     });
-    button.classList.add("dc-safe-button");
+    markSafe(button);
     const icon = /** @type {HTMLElement} */ (button.querySelector("i"));
     const label = /** @type {HTMLElement} */ (button.querySelector("span"));
 

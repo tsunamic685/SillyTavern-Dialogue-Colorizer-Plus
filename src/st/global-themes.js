@@ -1,5 +1,6 @@
 import { PROTECTED_CLASS } from "./theme-layer.js";
 import { toStTheme } from "../theme/schema.js";
+import { download } from "./host.js";
 
 /** @typedef {import("../theme/schema.js").Theme} Theme */
 
@@ -83,12 +84,5 @@ export async function saveGlobalTheme(theme, name) {
  */
 export function exportThemeFile(theme, name) {
     const themeName = toThemeName(name) || "Theme";
-    const blob = new Blob([JSON.stringify({ name: themeName, ...toStTheme(theme) }, null, 4)], { type: "application/json" });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = `${themeName}.json`;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    download(JSON.stringify({ name: themeName, ...toStTheme(theme) }, null, 4), `${themeName}.json`, "application/json");
 }

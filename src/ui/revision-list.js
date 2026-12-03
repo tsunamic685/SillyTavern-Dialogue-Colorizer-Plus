@@ -1,7 +1,7 @@
 import { AI_PARTS, takeParts } from "../ai/parts.js";
 import { REVISION_CAUSES } from "../settings/revisions.js";
 import { getContext } from "../st/host.js";
-import { getCharacterInfo } from "../st/character-info.js";
+import { getDisplayName } from "../st/character-info.js";
 import { CharacterType, STCharacter } from "../st/STCharacter.js";
 import { getAllPersonas } from "../st/events.js";
 import { describeDifferences } from "../style/diff.js";
@@ -29,7 +29,7 @@ function formatTime(time) {
 
 /** @param {STCharacter} stChar */
 function getName(stChar) {
-    const name = getCharacterInfo(stChar).name || stChar.avatarName;
+    const name = getDisplayName(stChar);
     return stChar.type === CharacterType.PERSONA ? `${name} (persona)` : name;
 }
 
