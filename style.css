@@ -1,17 +1,12 @@
 /* ---------- Settings layout ---------- */
 
-.dc-flex-container {
-    display: flex;
-    flex-flow: column nowrap;
-}
-
 .dc-settings {
     padding-top: 4px;
 }
 
-/* So focused controls aren't scrolled underneath the sticky preview. */
-.dc-settings :is(input, select, textarea, summary, .menu_button) {
-    scroll-margin-top: 30vh;
+.dc-settings > .dc-hint {
+    display: block;
+    margin-bottom: 6px;
 }
 
 .dc-group {
@@ -41,8 +36,7 @@ div.dc-group,
     margin: 0;
 }
 
-.dc-group > summary,
-.dc-char-overrides > summary {
+.dc-group > summary {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -50,13 +44,11 @@ div.dc-group,
     list-style: none;
 }
 
-.dc-group > summary::-webkit-details-marker,
-.dc-char-overrides > summary::-webkit-details-marker {
+.dc-group > summary::-webkit-details-marker {
     display: none;
 }
 
-.dc-group > summary::before,
-.dc-char-overrides > summary::before {
+.dc-group > summary::before {
     content: "\f054"; /* chevron-right */
     font-family: "Font Awesome 6 Free", "FontAwesome";
     font-weight: 900;
@@ -67,13 +59,11 @@ div.dc-group,
     transition: transform 0.15s;
 }
 
-.dc-group[open] > summary::before,
-.dc-char-overrides[open] > summary::before {
+.dc-group[open] > summary::before {
     transform: rotate(90deg);
 }
 
-.dc-group > summary:focus-visible,
-.dc-char-overrides > summary:focus-visible {
+.dc-group > summary:focus-visible {
     outline: 2px solid var(--SmartThemeQuoteColor, #e18a24);
     outline-offset: 2px;
     border-radius: 4px;
@@ -106,12 +96,6 @@ div.dc-group,
 .dc-row select {
     width: 100%;
     margin: 0;
-}
-
-.dc-source {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
 }
 
 .dc-hint {
@@ -170,8 +154,10 @@ div.dc-group,
 
 .dc-chip input:checked + span {
     opacity: 1;
+    font-weight: bold;
     border-color: var(--SmartThemeQuoteColor, #e18a24);
-    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 20%, transparent);
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 40%, transparent);
+    box-shadow: 0 0 0 1px var(--SmartThemeQuoteColor, #e18a24);
 }
 
 .dc-chip input:checked + span::before {
@@ -264,21 +250,7 @@ div.dc-group,
     padding: 5px 8px;
 }
 
-/* ---------- Per-character panel ---------- */
-
-.dc-char-overrides > summary .xdc-preview-mes {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-/* The character card can stay open all the time, and even one small animation makes the browser keep redrawing all
-   blurred panels. Only animate the sample while its section is open. */
-.dc-char-overrides:not([open]) > summary .xdc-preview-mes q {
-    animation: none !important;
-}
+/* ---------- Editor ---------- */
 
 .dc-badge {
     flex: none;
@@ -286,11 +258,6 @@ div.dc-group,
     border: 1px solid var(--SmartThemeQuoteColor, #e18a24);
     border-radius: 999px;
     font-size: 0.75em;
-}
-
-.dc-char-overrides-content {
-    gap: 8px;
-    padding: 8px 0;
 }
 
 .dc-ai-result {
@@ -302,11 +269,63 @@ div.dc-group,
     border-radius: 8px;
 }
 
-.dc-swatches {
+.dc-ai-request.text_pole {
+    margin: 0;
+    resize: vertical;
+}
+
+/* SillyTavern uses the italics color for placeholders, which some themes make brighter than the text itself. */
+.dc-editor-popup :is(textarea, input)::placeholder {
+    color: var(--SmartThemeBodyColor) !important;
+    opacity: 0.5;
+    font-style: italic;
+}
+
+.dc-prompt-area.text_pole {
+    margin: 0;
+    resize: vertical;
+    font-family: var(--monoFontFamily, monospace);
+    font-size: 0.9em;
+}
+
+.dc-prompt-actions {
+    align-items: center;
+}
+
+.dc-prompt-actions .checkbox_label {
+    margin: 0;
+}
+
+.dc-macro-value {
+    max-height: 12em;
+    margin: 4px 0;
+    padding: 6px 8px;
+    overflow: auto;
+    font-size: 0.85em;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 6px;
+}
+
+.dc-ai-versions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px;
+    gap: 8px;
+}
+
+.dc-pending {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 8px;
+    padding: 4px 10px;
+    border: 1px solid var(--SmartThemeQuoteColor, #e18a24);
+    border-radius: 8px;
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 15%, transparent);
 }
 
 .dc-swatch {
@@ -317,13 +336,177 @@ div.dc-group,
     border: 1px solid gray;
 }
 
-.dc-gradient-header {
+/* ---------- Layers ---------- */
+
+.dc-layers {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.dc-layer {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px 8px;
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 8px;
+}
+
+.dc-layer-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.dc-layer-header .checkbox_label {
+    font-weight: bold;
+}
+
+.dc-layer-buttons {
+    margin-left: auto;
+}
+
+.dc-layer-off > :not(.dc-layer-header) {
+    opacity: 0.5;
+}
+
+.dc-layer-more > summary {
+    width: fit-content;
+    font-size: 0.9em;
+    opacity: 0.7;
+    cursor: pointer;
+}
+
+.dc-layer-more > summary:hover,
+.dc-layer-more[open] > summary {
+    opacity: 1;
+}
+
+.dc-layer-more > .dc-group-body {
+    padding-top: 6px;
+}
+
+.dc-layer-color {
     display: flex;
     flex-wrap: wrap;
+    gap: 6px;
+}
+
+.dc-layer-color > select {
+    flex: 1;
+    width: auto;
+    min-width: 8em;
+}
+
+.dc-layer-color > .dc-color-input-combo {
+    flex: 1;
+    min-width: 8em;
+}
+
+.dc-layer-add.text_pole {
+    margin: 0;
+}
+
+/* ---------- Fonts ---------- */
+
+.dc-font-filter {
+    display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 6px;
+}
+
+.dc-font-filter > .text_pole {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+}
+
+.dc-theme-fonts {
+    display: flex;
+    flex-wrap: wrap;
     gap: 4px;
-    margin-bottom: 4px;
+}
+
+.dc-theme-font {
+    padding: 3px 10px;
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 8px;
+    background: none;
+    color: inherit;
+    font-size: 1.1em;
+    cursor: pointer;
+}
+
+.dc-theme-font:hover {
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 15%, transparent);
+}
+
+.dc-theme-font[aria-pressed="true"] {
+    border-color: var(--SmartThemeQuoteColor, #e18a24);
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 40%, transparent);
+}
+
+.dc-theme-font:focus-visible {
+    outline: 2px solid var(--SmartThemeQuoteColor, #e18a24);
+    outline-offset: 2px;
+}
+
+.dc-notice {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--SmartThemeQuoteColor, #e18a24);
+    border-radius: 8px;
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 10%, transparent);
+}
+
+.dc-font-list {
+    height: 220px;
+    overflow-y: auto;
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 8px;
+}
+
+.dc-font {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 10px;
+    border: none;
+    background: none;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.dc-font-name {
+    font-size: 1.25em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dc-font small {
+    flex: none;
+    opacity: 0.6;
+}
+
+.dc-font:hover {
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 15%, transparent);
+}
+
+.dc-font[aria-selected="true"] {
+    font-weight: bold;
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 40%, transparent);
+}
+
+.dc-font:focus-visible {
+    outline: 2px solid var(--SmartThemeQuoteColor, #e18a24);
+    outline-offset: -2px;
 }
 
 /* ---------- Gradient editor ---------- */
@@ -392,11 +575,25 @@ div.dc-group,
     border-bottom-color: #ddd;
 }
 
+/* Larger, and ringed in white and black so it stands out from any color. */
 .dc-ge-stop.selected {
-    border-color: var(--SmartThemeQuoteColor, #e18a24);
-    outline: 2px solid var(--SmartThemeQuoteColor, #e18a24);
+    top: 4px;
+    width: 18px;
+    height: 18px;
+    border-color: #fff;
+    outline: 3px solid var(--SmartThemeQuoteColor, #e18a24);
     outline-offset: 1px;
     z-index: 1;
+}
+
+.dc-ge-selected-label {
+    font-weight: bold;
+}
+
+/* Feedback for buttons like Reverse, which don't stay selected. */
+.dc-editor .menu_button:active {
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 40%, transparent);
+    border-color: var(--SmartThemeQuoteColor, #e18a24);
 }
 
 .dc-ge-stop.selected::before {
@@ -459,46 +656,425 @@ div.dc-group,
     min-width: 8em;
 }
 
-/* ---------- Previews ---------- */
+/* A character that's being created has no avatar file to attach a style to yet. */
+#form_create[actiontype="createcharacter"] #xdc-char_editor_button {
+    display: none;
+}
 
-.dc-preview {
-    position: sticky;
-    /* The scrolling settings panel has padding above the content. */
-    top: -10px;
-    z-index: 2;
-    max-height: 30vh;
-    overflow-y: auto;
-    margin-bottom: 6px;
-    padding: 6px 0;
+.dc-editor-popup {
+    width: min(720px, 96vw) !important;
+    aspect-ratio: auto !important;
+}
+
+/* Another popup over the editor would blur it again. Firefox draws a blur over a blur differently whenever anything
+   under it changes, like an animation or a blinking cursor, so the whole backdrop flickers. Instead the editor is hidden
+   meanwhile and its backdrop is the only blur, which looks the same. Opacity, as hiding it would hide its backdrop too. */
+.dc-editor-popup:modal:has(~ .popup[open]) {
+    opacity: 0;
+}
+
+.dc-editor-popup:modal ~ .popup[open]::backdrop {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background-color: transparent;
+}
+
+.dc-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    text-align: left;
+}
+
+.dc-editor-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.dc-editor-avatar {
+    width: 40px;
+    height: 40px;
+    border-radius: 8px;
+    object-fit: cover;
+}
+
+.dc-editor-title {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.dc-editor-actions {
+    margin-left: auto;
+    align-items: center;
+}
+
+.dc-copy-select.text_pole {
+    width: auto;
+    max-width: 11em;
+    margin: 0;
+}
+
+.dc-badge-muted {
+    border-color: var(--SmartThemeBorderColor, #444);
+    opacity: 0.7;
+}
+
+.dc-preview > .xdc-preview-mes {
+    flex: 1 1 260px;
+    min-width: 0;
+}
+
+.dc-reference {
+    display: flex;
+    flex: 0 1 200px;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.dc-reference-image img {
+    display: block;
+    max-width: 100%;
+    max-height: 24vh;
+    margin: 0 auto;
+    border-radius: 8px;
+    cursor: crosshair;
+}
+
+.dc-reference-empty {
+    visibility: hidden;
+}
+
+/* The same height for every text, so the picture doesn't move. */
+.dc-reference-info > .dc-hint {
+    display: block;
+    min-height: 4.2em;
+}
+
+.dc-reference-info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+/* Inside the editor there's nothing to move, and the button closes it. */
+.dc-reference:not(.dc-reference-floating) > .dc-reference-bar {
+    display: none;
+}
+
+/* To the left of the editor. Overrides how browsers show popovers. */
+.dc-reference-floating {
+    position: fixed;
+    inset: auto;
+    max-width: 50vw;
+    max-height: calc(100dvh - 16px);
+    margin: 0;
+    padding: 6px;
+    overflow: hidden;
+    resize: horizontal;
+    color: var(--SmartThemeBodyColor, inherit);
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 10px;
     background-color: var(--SmartThemeBlurTintColor, #171717);
 }
 
-/* Opaque, so settings scrolling underneath don't show through translucent themes. */
 @supports (color: rgb(from red r g b / 1)) {
-    .dc-preview {
+    .dc-reference-floating {
         background-color: rgb(from var(--SmartThemeBlurTintColor, #171717) r g b / 1);
     }
 }
 
-.dc-preview-messages {
+.dc-reference-floating .dc-reference-image {
+    min-height: 0;
+}
+
+.dc-reference-floating .dc-reference-image img {
+    max-height: calc(100dvh - 190px);
+}
+
+.dc-reference-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    cursor: move;
+    touch-action: none;
+}
+
+.dc-editor-popup.dc-editor-right {
+    margin-right: 8px;
+}
+
+@media (max-width: 600px) {
+    .dc-reference {
+        flex: 1 1 100%;
+        flex-direction: row;
+        gap: 10px;
+    }
+
+    .dc-reference-image {
+        flex: none;
+    }
+
+    .dc-reference-image img {
+        max-width: 50vw;
+        max-height: 17vh;
+    }
+}
+
+.dc-reference-picked {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.dc-editor .menu_button[aria-pressed="true"] {
+    border-color: var(--SmartThemeQuoteColor, #e18a24);
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 40%, transparent);
+}
+
+.dc-editor {
+    container-type: inline-size;
+}
+
+/* One row: the tabs share it, and lose their labels where it's too narrow for them. */
+.dc-tabs {
+    display: flex;
+    gap: 2px;
+    border-bottom: 1px solid var(--SmartThemeBorderColor, #444);
+}
+
+.dc-tab {
+    display: inline-flex;
+    flex: 1 1 auto;
+    justify-content: center;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    padding: 6px 6px;
+    white-space: nowrap;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: inherit;
+    font: inherit;
+    opacity: 0.65;
+    cursor: pointer;
+}
+
+@container (max-width: 640px) {
+    .dc-tab > span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    .dc-tab {
+        padding: 8px 4px;
+    }
+}
+
+.dc-tab:hover,
+.dc-tab[aria-selected="true"] {
+    opacity: 1;
+}
+
+.dc-tab[aria-selected="true"] {
+    border-bottom-color: var(--SmartThemeQuoteColor, #e18a24);
+}
+
+.dc-tab:focus-visible {
+    outline: 2px solid var(--SmartThemeQuoteColor, #e18a24);
+    outline-offset: -2px;
+}
+
+.dc-parts {
+    display: flex;
+    align-self: start;
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.dc-part {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 16px;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    opacity: 0.65;
+    cursor: pointer;
+}
+
+.dc-part:hover {
+    opacity: 1;
+}
+
+.dc-part[aria-pressed="true"] {
+    opacity: 1;
+    font-weight: bold;
+    background-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #e18a24) 40%, transparent);
+    box-shadow: inset 0 -2px var(--SmartThemeQuoteColor, #e18a24);
+}
+
+.dc-part:focus-visible {
+    outline: 2px solid var(--SmartThemeQuoteColor, #e18a24);
+    outline-offset: -2px;
+}
+
+.dc-reset-popup .popup-button-ok {
+    background-color: var(--crimson70a, rgba(100, 0, 0, 0.7));
+}
+
+.dc-tab-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    /* So the popup doesn't jump around when switching tabs. */
+    min-height: 15em;
+    padding: 4px 0;
+}
+
+.dc-tab-panel[hidden],
+.dc-reference[hidden],
+.dc-pending[hidden],
+.dc-ai-result[hidden] {
+    display: none;
+}
+
+.dc-tab-panel .checkbox_label {
+    margin: 0;
+}
+
+/* ---------- Images for the AI ---------- */
+
+.dc-image {
+    display: flex;
+    gap: 10px;
+    padding: 8px;
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 8px;
+}
+
+.dc-image-drop {
+    border-style: dashed;
+    border-color: var(--SmartThemeQuoteColor, #e18a24);
+}
+
+.dc-image-text,
+.dc-image-notes {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.dc-image-own {
+    flex: 0 0 auto;
+    align-self: flex-start;
+    max-width: 35%;
+    max-height: 120px;
+    border-radius: 6px;
+    object-fit: contain;
+}
+
+.dc-sent-image {
+    max-width: 100%;
+    max-height: 60vh;
+    border-radius: 6px;
+    object-fit: contain;
+    object-position: left;
+}
+
+/* ---------- Revisions ---------- */
+
+.dc-revisions {
     display: flex;
     flex-direction: column;
     gap: 6px;
 }
 
+.dc-revision {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+}
+
+.dc-revision-previewed {
+    border-color: var(--SmartThemeQuoteColor, #e18a24);
+}
+
+.dc-revision-deleted {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.dc-differences {
+    margin: 0;
+    padding-left: 1.5em;
+    font-size: 0.85em;
+}
+
+/* ---------- Previews ---------- */
+
+/* Stays in view while scrolling. */
+.dc-preview {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    max-height: 40vh;
+    overflow-y: auto;
+    padding: 6px 0;
+    background-color: var(--SmartThemeBlurTintColor, #171717);
+}
+
+/* Docked, the chat beside it is the preview, so the buttons stay in view instead. */
+.dc-docked .dc-preview {
+    position: static;
+}
+
+.dc-docked .dc-editor-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding-bottom: 6px;
+    background-color: var(--SmartThemeBlurTintColor, #171717);
+}
+
+/* Opaque, so settings scrolling underneath don't show through translucent themes. */
+@supports (color: rgb(from red r g b / 1)) {
+    .dc-preview,
+    .dc-docked .dc-editor-header {
+        background-color: rgb(from var(--SmartThemeBlurTintColor, #171717) r g b / 1);
+    }
+}
+
 .xdc-preview-mes {
     display: block;
+    /* Like messages, so other text follows the style. */
+    color: var(--SmartThemeBodyColor);
+    font-family: var(--xdc-theme-font, inherit);
     padding: 6px 10px;
     border: 1px solid var(--SmartThemeBorderColor, #444);
     border-radius: 10px;
     background-color: var(--SmartThemeBlurTintColor, transparent);
-}
-
-.xdc-preview-mes.xdc-preview-inline {
-    display: inline;
-    padding: 0;
-    border: none;
-    background: none;
 }
 
 .xdc-preview-name {
@@ -521,51 +1097,426 @@ div.dc-group,
 
 /* ---------- Animations (used by the generated per-character styles) ---------- */
 
+/* Every animation has a variable of its own, so any of them can be combined. The generated styles turn the variables
+   into positions and filters. They're registered so they can be animated, and not inherited so that changing one only
+   restyles one element. */
+@property --xdc-pan {
+    syntax: "<percentage>";
+    inherits: false;
+    initial-value: 0%;
+}
+
+@property --xdc-flow {
+    syntax: "<percentage>";
+    inherits: false;
+    initial-value: 0%;
+}
+
+/* Starts off-screen, which is also where it stays without animations. */
+@property --xdc-shimmer {
+    syntax: "<percentage>";
+    inherits: false;
+    initial-value: 150%;
+}
+
+@property --xdc-hue {
+    syntax: "<angle>";
+    inherits: false;
+    initial-value: 0deg;
+}
+
+@property --xdc-pulse {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: 0;
+}
+
+@property --xdc-flicker {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: 0;
+}
+
 /* Pan: a mirrored, 200%-wide gradient slides back and forth ('alternate'). */
-@keyframes xdc-gradient-pan {
-    from {
-        background-position: 0% 50%;
-    }
-    to {
-        background-position: 100% 50%;
-    }
+@keyframes xdc-pan {
+    from { --xdc-pan: 0%; }
+    to { --xdc-pan: 100%; }
 }
 
 /* Flow: the same gradient scrolls by exactly one tile, so it loops seamlessly. */
-@keyframes xdc-gradient-flow {
-    from {
-        background-position: 0% 50%;
-    }
-    to {
-        background-position: -200% 50%;
-    }
+@keyframes xdc-flow {
+    from { --xdc-flow: 0%; }
+    to { --xdc-flow: -200%; }
 }
 
-/* Shimmer: only the first (highlight) layer moves; it pauses off-screen between sweeps. */
+/* Shimmer: sweeps across, then pauses off-screen. */
 @keyframes xdc-shimmer {
-    0% {
-        background-position: 150% 0, 0 0;
-    }
-    60%, 100% {
-        background-position: -50% 0, 0 0;
-    }
+    0% { --xdc-shimmer: 150%; }
+    60%, 100% { --xdc-shimmer: -50%; }
 }
 
-@keyframes xdc-hue-cycle {
-    from {
-        filter: var(--xdc-glow, drop-shadow(0 0 0 transparent)) hue-rotate(0deg);
-    }
-    to {
-        filter: var(--xdc-glow, drop-shadow(0 0 0 transparent)) hue-rotate(360deg);
-    }
+@keyframes xdc-hue {
+    from { --xdc-hue: 0deg; }
+    to { --xdc-hue: 360deg; }
 }
 
 @keyframes xdc-pulse {
-    from {
-        filter: var(--xdc-glow, drop-shadow(0 0 0 transparent)) drop-shadow(0 0 0 transparent) brightness(1);
+    from { --xdc-pulse: 0; }
+    to { --xdc-pulse: 1; }
+}
+
+/* Flicker: how it dims is in the timing function. */
+@keyframes xdc-flicker {
+    from { --xdc-flicker: 0; }
+    to { --xdc-flicker: 1; }
+}
+
+/* ---------- Themes ---------- */
+
+.dc-theme-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.dc-theme-group h4 {
+    margin: 4px 0;
+}
+
+.dc-theme-colors {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 6px 12px;
+}
+
+.dc-theme-color {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+}
+
+/* The note SillyTavern's Custom CSS box gets while a theme turns it off. */
+.dc-css-note {
+    display: block;
+    margin-top: 4px;
+}
+
+/* ---------- Visual CSS editor ---------- */
+
+.dc-css-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.dc-css-visual,
+.dc-css-code-view,
+.dc-css-notes {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.dc-css-visual[hidden],
+.dc-css-code-view[hidden] {
+    display: none;
+}
+
+.dc-css-code.text_pole {
+    margin: 0;
+    resize: vertical;
+    font-family: var(--monoFontFamily, monospace);
+    font-size: 0.85em;
+    white-space: pre;
+}
+
+.dc-css-rule {
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 8px;
+    padding: 4px 8px;
+}
+
+.dc-css-rule > summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    min-width: 0;
+}
+
+.dc-css-rule-title {
+    font-weight: bold;
+}
+
+.dc-css-selector {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 0.7;
+    font-size: 0.85em;
+}
+
+.dc-css-rule > summary .dc-icon-button {
+    margin-left: auto;
+}
+
+.dc-css-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+}
+
+.dc-css-property {
+    flex: 0 0 9em;
+}
+
+.dc-css-editor-value {
+    flex: 1 1 14em;
+    min-width: 0;
+}
+
+.dc-css-editor-value .text_pole,
+.dc-css-row > .text_pole {
+    margin: 0;
+}
+
+.dc-css-text.text_pole {
+    width: 100%;
+}
+
+.dc-css-color,
+.dc-css-color-custom,
+.dc-css-length,
+.dc-css-value {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.dc-css-color-custom[hidden] {
+    display: none;
+}
+
+.dc-css-color-source.text_pole {
+    width: auto;
+    flex: 0 1 auto;
+}
+
+.dc-css-number.text_pole {
+    width: 5em;
+}
+
+.dc-css-unit.text_pole {
+    width: auto;
+}
+
+.dc-css-force {
+    font-size: 0.85em;
+}
+
+.dc-css-shadow-editor,
+.dc-css-shadows {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.dc-css-shadow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 6px;
+}
+
+.dc-css-shadow-field {
+    display: flex;
+    flex-direction: column;
+}
+
+.dc-css-add.text_pole,
+.dc-css-add-part.text_pole {
+    width: auto;
+    margin: 0;
+}
+
+.dc-css-candidates {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    text-align: left;
+}
+
+/* Picking a part of the page: above everything, popups included. */
+.dc-pick-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483647;
+    cursor: crosshair;
+}
+
+.dc-pick-box {
+    position: fixed;
+    pointer-events: none;
+    outline: 2px solid #4da3ff;
+    background: rgba(77, 163, 255, 0.15);
+}
+
+.dc-pick-label,
+.dc-pick-banner {
+    position: fixed;
+    pointer-events: none;
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: #1b2a3a;
+    color: #fff;
+    font-size: 13px;
+    white-space: nowrap;
+}
+
+.dc-pick-banner {
+    left: 50%;
+    bottom: 16px;
+    transform: translateX(-50%);
+    padding: 6px 12px;
+}
+
+.dc-pick-box[hidden],
+.dc-pick-label[hidden] {
+    display: none;
+}
+
+.dc-css-hint {
+    flex: 1 1 100%;
+    margin-top: -4px;
+}
+
+/* Held down, like Compare. */
+.menu_button.dc-held {
+    box-shadow: inset 0 0 0 2px currentColor;
+}
+
+/* Docked, the editor is as tall as the page; its content scrolls, not the page. */
+.dc-editor-popup.dc-docked .popup-content {
+    overflow-y: auto;
+}
+
+/* Narrow, like docked: the name, Force and remove share a line, with the value below. */
+@container (max-width: 480px) {
+    .dc-css-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto;
     }
-    to {
-        filter: var(--xdc-glow, drop-shadow(0 0 0 transparent)) drop-shadow(0 0 0.35em var(--character-color)) brightness(1.25);
+
+    .dc-css-row > .dc-css-property,
+    .dc-css-row > .dc-hint-warn {
+        grid-column: 1;
+        grid-row: 1;
+    }
+
+    .dc-css-row > .dc-css-force {
+        grid-column: 2;
+        grid-row: 1;
+    }
+
+    .dc-css-row > .menu_button {
+        grid-column: 3;
+        grid-row: 1;
+    }
+
+    .dc-css-row > .dc-css-editor-value,
+    .dc-css-row > .dc-css-hint {
+        grid-column: 1 / -1;
+    }
+
+    .dc-css-hint {
+        margin-top: 0;
     }
 }
 
+.dc-theme-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 8px;
+    border: 1px solid var(--SmartThemeBorderColor, #444);
+    border-radius: 6px;
+}
+
+.dc-saved-themes {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.dc-saved-theme {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.dc-saved-theme-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.dc-ui-theme-note {
+    display: block;
+    margin-top: 4px;
+}
+
+.dc-saved-theme-switch {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+}
+
+/* A switch rather than a box, as it applies at once. */
+.dc-saved-theme-switch input[role="switch"] {
+    appearance: none;
+    display: block;
+    flex: none;
+    position: relative;
+    width: 2.2em;
+    height: 1.2em;
+    margin: 0;
+    border-radius: 0.6em;
+    border: 1px solid var(--SmartThemeBorderColor, #666);
+    background-color: rgba(128, 128, 128, 0.35);
+    cursor: pointer;
+    transition: background-color 0.15s;
+}
+
+/* SillyTavern draws a tick with ::before on every checkbox; here it's the knob. */
+.dc-saved-theme-switch input[role="switch"]::before {
+    content: "";
+    position: absolute;
+    top: 0.1em;
+    left: 0.1em;
+    width: 0.9em;
+    height: 0.9em;
+    border-radius: 50%;
+    background-color: var(--SmartThemeBodyColor, #ddd);
+    box-shadow: none;
+    clip-path: none;
+    transform: none;
+    transform-origin: center;
+    transition: transform 0.15s;
+}
+
+.dc-saved-theme-switch input[role="switch"]:checked {
+    background-color: var(--SmartThemeQuoteColor, #e18a24);
+}
+
+.dc-saved-theme-switch input[role="switch"]:checked::before {
+    transform: translateX(1em);
+}
