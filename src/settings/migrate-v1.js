@@ -51,7 +51,6 @@ function getOverrideStops(colorSettings, avatarName) {
  */
 function getGlobalStyle(v1) {
     const gradient = asObject(v1.gradient);
-    const animation = asObject(v1.animation);
     // Older versions stored this as a string.
     const parsedTargets = Number(v1.colorizeTargets ?? V1Target.QUOTED_TEXT);
     const targets = Number.isInteger(parsedTargets) ? parsedTargets : V1Target.QUOTED_TEXT;
@@ -65,9 +64,6 @@ function getGlobalStyle(v1) {
     }
 
     const source = { avatar_secondary: GradientSource.AVATAR, static_color: GradientSource.CUSTOM }[gradient.endColorSource] ?? GradientSource.HUE;
-    const animationStyle = gradient.animate === true && (animation.style ?? "none") === "none"
-        ? "pan"
-        : animation.style;
 
     return sanitizeStyle({
         targets: {
@@ -88,8 +84,9 @@ function getGlobalStyle(v1) {
             count: gradient.stopCount,
             stops,
         },
-        animation: { style: animationStyle, speed: animation.speed, bubbles: animation.bubbles },
-        // Sanitizing turns the old animation and effects into layers.
+        // Without the global animation: only characters with an override get this look, so it would start on some of
+        // them seemingly at random. Animations that characters had of their own are still taken over.
+        // Sanitizing turns the old effects into layers.
         effects: v1.effects,
     });
 }

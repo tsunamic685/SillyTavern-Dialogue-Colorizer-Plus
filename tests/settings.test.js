@@ -30,7 +30,7 @@ test("only characters with overrides get a style", () => {
     assert.deepEqual(Object.values(sanitizeCore(core).ai.texts).map(texts => Object.keys(texts).length), [0, 0, 0]);
 });
 
-test("the global look is copied, and overrides win", () => {
+test("the global look is copied, except the animation, and overrides win", () => {
     const { styles } = migrateV1(v1({
         colorizeTargets: 1 | 4 | 8, narrationStrength: 70, effects: { glow: 3, bold: true },
         gradient: { textEnabled: true, bubblesEnabled: true, type: "radial", angle: 45, endColorSource: "avatar_secondary", hueShift: 10, stopCount: 4 },
@@ -51,7 +51,7 @@ test("the global look is copied, and overrides win", () => {
     assert.equal(a.gradient.stops[0].color, "#ff0000");
     assert.deepEqual(a.animations.map(({ type, speed, bubbles }) => [type, speed, bubbles]), [["flow", 7, true]]);
     assert.deepEqual([b.gradient.text, b.gradient.bubbles, b.gradient.source, b.gradient.count], [false, false, "avatar", 4]);
-    assert.equal(b.animations[0].type, "pulse");
+    assert.deepEqual(b.animations, []);
     assert.deepEqual([c.gradient.text, c.gradient.bubbles, c.animations.length], [true, true, 0]);
 });
 
@@ -65,7 +65,7 @@ test("older formats", () => {
     }));
     const a = styles.character["a.png"];
     assert.deepEqual([a.targets.dialogue, a.targets.bubbles], [true, true]);
-    assert.equal(a.animations[0].type, "pan");
+    assert.deepEqual(a.animations, []);
     assert.equal(a.color.source, "none");
     assert.deepEqual(a.gradient.stops.map(stop => stop.color), ["dialogue", "#00ff00"]);
     assert.deepEqual(styles.persona["p.png"].gradient.stops.map(stop => stop.color), ["dialogue", "#111111", "#222222"]);
