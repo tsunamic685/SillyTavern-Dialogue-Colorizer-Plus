@@ -15,6 +15,7 @@ import { onThemeChanged } from "./st/theme.js";
 import { userFiles } from "./st/user-files.js";
 import { ColorSource, GradientSource } from "./style/constants.js";
 import { ANIMATIONS, createLayer } from "./style/layers.js";
+import { usesOtherText } from "./style/resolve.js";
 import { createDefaultStyle } from "./style/schema.js";
 import { DIALOGUE_COLOR_STOP, evenlySpacedStops, normalizeHex } from "./style/stops.js";
 import { addEntryButtons } from "./ui/entry-buttons.js";
@@ -232,11 +233,13 @@ function registerEvents() {
         styleSheets.schedule(undefined, 250);
         refreshOpenEditor();
     });
-    // Readable colors depend on the theme.
+    // Readable colors and other text depend on the theme.
     onThemeChanged(() => {
-        if (store.core.readability.enabled) {
+        if (store.core.readability.enabled || store.listStyled().some(character => usesOtherText(store.getStyle(character)))) {
             styleSheets.schedule(undefined, 250);
         }
+        // Its readability notice.
+        refreshOpenEditor();
     });
     store.onCoreChanged(() => {
         styleSheets.schedule();

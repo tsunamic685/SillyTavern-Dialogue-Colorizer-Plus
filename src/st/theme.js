@@ -85,6 +85,7 @@ export function readTheme() {
         italics: read("Em", [145, 145, 145]),
         quotes: read("Quote", [225, 138, 36]),
         underline: read("Underline", [188, 231, 207]),
+        shadow: read("Shadow", [0, 0, 0], 0.5),
         border: read("Border", [0, 0, 0], 0.5),
         panels: read("BlurTint", [23, 23, 23]),
         chat: read("ChatTint", [23, 23, 23]),

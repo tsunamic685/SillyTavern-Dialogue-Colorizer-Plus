@@ -57,6 +57,7 @@ Done in between the increments above, or not scheduled yet.
 - [x] **Effects:** more customization, like the color of the shimmer
 - [x] **Names:** the AI names its styles, so revisions can be told apart
 - [x] **Scrolling:** animated gradient text jumped by a pixel in Firefox
+- [x] **Other text:** a color for the rest of the text, and a notice with a fix when light bubbles leave the theme's text hard to read
 - [x] **Reference:** a button that shows the avatar of the character or persona, e.g. to pick colors from it
 - [x] **Vision:** if the model can see images, optionally send it an image of the text, to revise it; or an image of e.g. handwriting, to recreate it as closely as possible
 - [ ] **Console:** view and edit the raw code of effects, and paste existing ones. Only styles, never scripts, and nothing that loads from other sites, as pasted code may come from others.

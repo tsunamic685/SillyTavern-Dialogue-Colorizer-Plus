@@ -407,3 +407,27 @@ function buildSeparateBubbleCss(selector, bubble, colors, fps, variables, gradie
     }
     return css;
 }
+
+/**
+ * Other text is colored by SillyTavern's own rules, so it's enough to give them other colors inside the messages.
+ * This also covers what else they color there, like the name and buttons of a message.
+ *
+ * @param {string} escapedUid
+ * @param {import("./resolve.js").OtherTextColors?} colors
+ * @returns {string}
+ */
+export function buildOtherTextCss(escapedUid, colors) {
+    if (!colors) {
+        return "";
+    }
+    const { text, italics, quotes, underline, shadow } = colors;
+    return `
+        ${MES_SELECTOR}[xdc-author_uid="${escapedUid}"] {
+            --SmartThemeBodyColor: #${text.toHex()};
+            --SmartThemeEmColor: #${italics.toHex()};
+            --SmartThemeQuoteColor: #${quotes.toHex()};
+            --SmartThemeUnderlineColor: #${underline.toHex()};
+            ${shadow ? `--SmartThemeShadowColor: #${shadow.toHex()};` : ""}
+        }
+    `;
+}

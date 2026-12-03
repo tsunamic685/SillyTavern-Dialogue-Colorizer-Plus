@@ -10,6 +10,7 @@ import { ExColor } from "../lib/ExColor.js";
  * @property {CssColor} italics
  * @property {CssColor} quotes
  * @property {CssColor} underline
+ * @property {CssColor} shadow Of text.
  * @property {CssColor} border
  * @property {CssColor} panels
  * @property {CssColor} chat The tint of the chat.

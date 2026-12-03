@@ -1,9 +1,10 @@
 import { ExColor } from "../lib/ExColor.js";
-import { BUBBLE_DURATION_FACTOR, ColorSource, DEFAULT_COLOR_HEX, GradientSource } from "./constants.js";
+import { BUBBLE_DURATION_FACTOR, ColorSource, DEFAULT_COLOR_HEX, GradientSource, OtherTextSource } from "./constants.js";
 import { BUBBLE_ANIMATIONS, createLayer } from "./layers.js";
 import { createDefaultBubble } from "./schema.js";
 import { ensureContrast, shiftHue, withLightness } from "./colors.js";
 import { DIALOGUE_COLOR_STOP, evenlyBandedStops, evenlySpacedStops } from "./stops.js";
+import { composite } from "./theme-colors.js";
 
 /**
  * @typedef {import("./schema.js").CharacterStyle} CharacterStyle
@@ -170,4 +171,76 @@ export function createSeparateBubble(style) {
 /** @returns {AvatarPalette} Used when an avatar can't be analyzed. */
 export function createFallbackPalette() {
     return { primary: ExColor.fromHex(DEFAULT_COLOR_HEX), secondaries: [] };
+}
+
+/**
+ * @typedef {object} OtherTextColors
+ * @property {ExColor} text
+ * @property {ExColor} italics
+ * @property {ExColor} quotes
+ * @property {ExColor} underline
+ * @property {ExColor?} shadow `null` keeps the theme's.
+ */
+
+/** The theme colors that other text uses, by the names of {@link OtherTextColors}. */
+const OTHER_TEXT_KEYS = /** @type {const} */ (["text", "italics", "quotes", "underline"]);
+
+/**
+ * @param {CharacterStyle} style
+ * @returns {boolean} Whether other text gets colors of its own, which depend on the theme.
+ */
+export const usesOtherText = ({ otherText }) => otherText.source !== OtherTextSource.THEME || otherText.readable;
+
+/**
+ * The other text of a style, as it's shown.
+ *
+ * @param {CharacterStyle} style
+ * @param {object} options
+ * @param {import("./theme-colors.js").ThemeColors} options.theme
+ * @param {[number, number, number]} options.background What the text is on.
+ * @param {number} options.minContrast
+ * @returns {OtherTextColors?} `null` if the theme's colors are used as they are.
+ */
+export function resolveOtherText(style, { theme, background, minContrast }) {
+    if (!usesOtherText(style)) {
+        return null;
+    }
+    const { source, custom, readable } = style.otherText;
+    const visible = (/** @type {import("./theme-colors.js").CssColor} */ color) => ExColor.fromRgb(composite(background, color));
+    const colors = /** @type {OtherTextColors} */ (Object.fromEntries(OTHER_TEXT_KEYS.map(key => [key, visible(theme[key])])));
+    if (source === OtherTextSource.CUSTOM) {
+        colors.text = ExColor.fromHex(custom);
+    }
+    if (readable) {
+        for (const key of OTHER_TEXT_KEYS) {
+            colors[key] = ensureContrast(colors[key], background, minContrast);
+        }
+    }
+    // Shadows set text apart from what's behind it. One darker than the background around text that's darker too only
+    // smudges it, so it takes the background's color.
+    const luminance = (/** @type {ExColor} */ color) => {
+        const { r, g, b } = color.toRgb();
+        return ExColor.relativeLuminance([r, g, b]);
+    };
+    const backgroundLuminance = ExColor.relativeLuminance(background);
+    const isDarker = (/** @type {ExColor} */ color) => luminance(color) < backgroundLuminance;
+    colors.shadow = theme.shadow && isDarker(colors.text) === isDarker(visible(theme.shadow)) ? ExColor.fromRgb(background) : null;
+    return colors;
+}
+
+/**
+ * How readable the theme's plain text and italics are on a background, whichever is worse. Quotes and underlines are
+ * left out: they're usually colorful, and rare.
+ *
+ * @param {CharacterStyle} style
+ * @param {import("./theme-colors.js").ThemeColors} theme
+ * @param {[number, number, number]} background
+ * @returns {number} A contrast ratio.
+ */
+export function getOtherTextContrast(style, theme, background) {
+    const text = style.otherText.source === OtherTextSource.CUSTOM ? ExColor.fromHex(style.otherText.custom) : ExColor.fromRgb(composite(background, theme.text));
+    return Math.min(...[text, ExColor.fromRgb(composite(background, theme.italics))].map(color => {
+        const { r, g, b } = color.toRgb();
+        return ExColor.contrastRatio([r, g, b], background);
+    }));
 }

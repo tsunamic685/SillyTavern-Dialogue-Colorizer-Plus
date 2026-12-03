@@ -6,6 +6,7 @@ This is a fork of [XanadusWorks/SillyTavern-Dialogue-Colorizer](https://github.c
 - **Every character and persona has its own style.** There are no global style settings: characters you never edited use their avatar's color on dialogue, and nothing else.
 - **Editor:** press the palette button next to *Add to Favorites* on a character card, or the one in the persona panel. Changes show in the chat right away. *Undo changes* goes back to how it was when you opened the editor, *Reference* shows the avatar to the left of the editor, to pick colors from. *Reset* goes back to the default after asking, and *Copy from…* copies the style of another character or persona.
   - **Color:** from the avatar, a custom color, or off; applied to dialogue, the name, *italic* narration and/or chat bubbles. Bubbles follow the text, or can be **customized separately** with their own colors, gradient, animations and effects.
+  - **Other text:** the rest of the text keeps the theme's colors, or plain text gets a color of its own. *Keep other text readable* lightens or darkens it just enough for the character's bubbles. When the bubbles leave it hard to read, the editor says so, with a button to fix it.
   - **Font:** a font installed on your device, one that your theme imports with its custom CSS, or a Google font (if you turn those on); for dialogue, the name and/or other text, with adjustable size. Installed and theme fonts always have a Google font as a fallback, which is only downloaded where the font is missing.
   - **Gradient:** for text and/or bubbles. Colors come from a hue shift, the avatar, or a visual gradient editor (click the bar to add a color, drag markers to move them, drag them off the bar to remove them). Linear, radial or conic. *Color bands* shows the colors as solid bands, without transitions.
   - **Animation:** Pan, Flow, Shimmer, Hue Cycle, Pulse and Flicker, each with its own duration. They can be combined. Respects "reduce motion".
@@ -22,7 +23,7 @@ This is a fork of [XanadusWorks/SillyTavern-Dialogue-Colorizer](https://github.c
 - Colors are available as CSS variables, scoped to each message to support group chats.
 
 ### Updating from version 1
-Characters and personas with settings of their own keep their look: your global settings are copied into each of them once. All others use the default. A custom AI prompt isn't taken over, as it only asked for colors. Version 1's settings aren't changed, so you can go back to the `legacy` branch.
+Characters and personas with settings of their own keep their look: your global settings are copied into each of them once, except the global animation, as it would start on only some characters. All others use the default. A custom AI prompt isn't taken over, as it only asked for colors. Version 1's settings aren't changed, so you can go back to the `legacy` branch.
 
 ### Slash commands
 

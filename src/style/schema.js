@@ -1,6 +1,6 @@
 import {
-    ColorSource, DEFAULT_BUBBLE_HEX, DEFAULT_COLOR_HEX, DEFAULT_GRADIENT_END_HEX, FontSource, GradientSource, GradientType,
-    MAX_GRADIENT_COLORS, MIN_GRADIENT_COLORS,
+    ColorSource, DEFAULT_BUBBLE_HEX, DEFAULT_COLOR_HEX, DEFAULT_GRADIENT_END_HEX, DEFAULT_OTHER_TEXT_HEX, FontSource, GradientSource,
+    GradientType, MAX_GRADIENT_COLORS, MIN_GRADIENT_COLORS, OtherTextSource,
 } from "./constants.js";
 import { guessFallback } from "../fonts/fallbacks.js";
 import { ANIMATIONS, BUBBLE_ANIMATIONS, BUBBLE_EFFECTS, createLayer, EFFECTS, sanitizeLayers } from "./layers.js";
@@ -46,6 +46,14 @@ export function createDefaultStyle() {
         },
         /** How much of the character color is mixed into narration (italic) text, in %. */
         narrationStrength: 50,
+        /** The rest of the text, which the theme colors. */
+        otherText: {
+            /** @type {string} One of {@link OtherTextSource}. */
+            source: OtherTextSource.THEME,
+            custom: DEFAULT_OTHER_TEXT_HEX,
+            /** Lighten or darken it just enough to be readable on the character's bubbles. */
+            readable: false,
+        },
         bubbleLightness: 0.15,
         gradient: {
             /** Use the gradient for colored text (dialogue and names). */
@@ -232,6 +240,7 @@ export function sanitizeStyle(raw) {
     const color = asObject(style.color);
     const targets = asObject(style.targets);
     const gradient = asObject(style.gradient);
+    const otherText = asObject(style.otherText);
     const { animations, effects } = upgradeLayers(style);
 
     return {
@@ -246,6 +255,11 @@ export function sanitizeStyle(raw) {
             bubbles: toBoolean(targets.bubbles, defaults.targets.bubbles),
         },
         narrationStrength: toNumber(style.narrationStrength, 0, 100, defaults.narrationStrength),
+        otherText: {
+            source: toOption(otherText.source, OtherTextSource, defaults.otherText.source),
+            custom: normalizeHex(otherText.custom) ?? defaults.otherText.custom,
+            readable: toBoolean(otherText.readable, defaults.otherText.readable),
+        },
         bubbleLightness: toNumber(style.bubbleLightness, 0, 1, defaults.bubbleLightness),
         gradient: {
             text: toBoolean(gradient.text, defaults.gradient.text),

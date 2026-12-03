@@ -1,4 +1,4 @@
-import { GradientType, MAX_GRADIENT_COLORS, MIN_GRADIENT_COLORS } from "../style/constants.js";
+import { GradientType, MAX_GRADIENT_COLORS, MIN_GRADIENT_COLORS, OtherTextSource } from "../style/constants.js";
 import { ANIMATIONS, BUBBLE_ANIMATIONS, BUBBLE_EFFECTS, EFFECTS, MAX_LAYERS } from "../style/layers.js";
 import { DIALOGUE_COLOR_STOP } from "../style/stops.js";
 
@@ -44,7 +44,10 @@ export function toAiFormat(style, parts) {
     const { bubbles: gradientBubbles, ...gradient } = style.gradient;
     const { dialogue, names, narration, bubbles } = style.targets;
     return {
-        ...(has("colors") ? { color: compactColor(style.color), targets: { dialogue, names, narration }, narrationStrength: style.narrationStrength } : {}),
+        ...(has("colors") ? {
+            color: compactColor(style.color), targets: { dialogue, names, narration }, narrationStrength: style.narrationStrength,
+            otherText: { color: style.otherText.source === OtherTextSource.CUSTOM ? style.otherText.custom : "theme", readable: style.otherText.readable },
+        } : {}),
         ...(has("font") ? { font: style.font.source === "none" ? { source: "none" } : style.font } : {}),
         ...(has("gradient") ? { gradient: compactGradient(gradient, "text") } : {}),
         ...(has("animation") ? { animations: style.animations.map(({ bubbles: _, ...layer }) => layer) } : {}),
@@ -109,9 +112,10 @@ const describeGradient = (flag, simple) => simple
 export function getFormatTexts(simple) {
     return {
         intro: `Reply with only one JSON object. Include only what you change; a list replaces the whole list. ${COLOR_NOTE} Keys:\n"name": a name for the style, 1-4 words.\n"reason": one short sentence.`,
-        colors: simple
+        colors: (simple
             ? "\"color\": {\"source\": \"custom\", \"custom\": \"#RRGGBB\"}, the color of spoken lines.\n\"targets\": {\"dialogue\": true|false, \"names\": true|false, \"narration\": true|false}, what gets it."
-            : "\"color\": {\"source\": \"custom\"|\"avatar\"|\"none\", \"custom\"}, the color of spoken lines.\n\"targets\": {\"dialogue\", \"names\", \"narration\"}: true|false, what gets it.\n\"narrationStrength\": 0..100, the tint of narration.",
+            : "\"color\": {\"source\": \"custom\"|\"avatar\"|\"none\", \"custom\"}, the color of spoken lines.\n\"targets\": {\"dialogue\", \"names\", \"narration\"}: true|false, what gets it.\n\"narrationStrength\": 0..100, the tint of narration.")
+            + "\n\"otherText\": {\"color\": \"theme\"|\"#RRGGBB\", \"readable\": true|false}, the rest of the text. readable: adjusted to be readable on the bubbles.",
         font: "\"font\": {\"source\": \"none\"|\"local\"|\"google\", \"family\", \"size\": 50..200 (%, handwriting often needs 120+), \"targets\": {\"dialogue\", \"names\", \"other\"}}. Only these: {{fonts}}",
         gradient: `"gradient": ${describeGradient("text", simple)}`,
         animation: `"animations": [{"type", ...options}], up to ${simple ? 2 : MAX_LAYERS}. speed = seconds per cycle. Types:\n${describeLayers(ANIMATIONS, simple)}`,
@@ -196,7 +200,9 @@ export function buildJsonSchema(parts, fonts, simple = false) {
     return object({
         name: string,
         reason: string,
-        ...(parts.includes("colors") ? { color, targets: flags(["dialogue", "names", "narration"]), ...(simple ? {} : { narrationStrength: number }) } : {}),
+        ...(parts.includes("colors") ? {
+            color, targets: flags(["dialogue", "names", "narration"]), ...(simple ? {} : { narrationStrength: number }), otherText: object({ color: string, readable: boolean }),
+        } : {}),
         ...(parts.includes("font") ? { font: object({ source: choice(fontSources), family: string, size: number, targets: flags(["dialogue", "names", "other"]) }) } : {}),
         ...(parts.includes("gradient") ? { gradient: gradient("text") } : {}),
         ...(parts.includes("animation") ? { animations: layers(ANIMATIONS) } : {}),

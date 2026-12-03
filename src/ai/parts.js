@@ -40,6 +40,7 @@ export function takeParts(base, candidate, parts) {
         color: from("colors").color,
         targets: { ...from("colors").targets, bubbles: from("bubbles").targets.bubbles },
         narrationStrength: from("colors").narrationStrength,
+        otherText: from("colors").otherText,
         bubbleLightness: from("bubbles").bubbleLightness,
         gradient: { ...gradient, bubbles: from("bubbles").gradient.bubbles },
         animations,

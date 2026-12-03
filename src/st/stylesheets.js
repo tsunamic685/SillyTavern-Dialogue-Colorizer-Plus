@@ -1,10 +1,11 @@
-import { buildCharacterCss, buildSharedCss } from "../style/css.js";
+import { buildCharacterCss, buildOtherTextCss, buildSharedCss } from "../style/css.js";
 import { buildFontCss } from "../fonts/font-css.js";
-import { resolveColors } from "../style/resolve.js";
+import { resolveColors, resolveOtherText } from "../style/resolve.js";
 import { getAllPersonas, getCharacterBeingEdited, getCurrentChatCharacters } from "./events.js";
 import { getAvatarPalette } from "./palettes.js";
 import { CharacterType } from "./STCharacter.js";
-import { getTextBackground } from "./theme.js";
+import { getMessageBackground } from "../style/theme-colors.js";
+import { getTextBackground, isUser, readTheme } from "./theme.js";
 
 /**
  * @typedef {import("./STCharacter.js").STCharacter} STCharacter
@@ -136,6 +137,21 @@ export class StyleSheets {
         });
     }
 
+    /**
+     * What the other text of someone is on, as shown.
+     *
+     * @param {STCharacter} stChar
+     * @param {import("../style/resolve.js").ResolvedColors?=} colors If they're known already.
+     * @returns {Promise<{ theme: import("../style/theme-colors.js").ThemeColors, background: [number, number, number], onBubble: boolean }>}
+     */
+    async getOtherTextSurface(stChar, colors) {
+        const resolved = colors === undefined ? await this.resolveColors(stChar) : colors;
+        const theme = readTheme();
+        const onBubble = theme.chatStyle === "bubbles" && this.#getStyle(stChar).targets.bubbles && !!resolved;
+        const bubble = resolved?.bubble.toRgb();
+        return { theme, background: onBubble && bubble ? [bubble.r, bubble.g, bubble.b] : getMessageBackground(theme, isUser(stChar)), onBubble };
+    }
+
     /** @param {STCharacter} stChar */
     async #buildCharacter(stChar) {
         try {
@@ -145,11 +161,13 @@ export class StyleSheets {
             const fontCss = buildFontCss(escapedUid, style.font);
 
             const colors = await this.resolveColors(stChar);
+            const { theme, background } = await this.getOtherTextSurface(stChar, colors);
+            const otherCss = buildOtherTextCss(escapedUid, resolveOtherText(style, { theme, background, minContrast: this.#store.core.readability.minContrast }));
             if (!colors) {
-                return { css: fontCss, variables: new Map() };
+                return { css: otherCss + fontCss, variables: new Map() };
             }
             const { css, variables } = buildCharacterCss({ escapedUid, style, colors, fps: this.#store.core.animation.fps });
-            return { css: css + fontCss, variables };
+            return { css: css + otherCss + fontCss, variables };
         }
         catch (error) {
             // One failing character shouldn't break everyone's styles.

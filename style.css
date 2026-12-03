@@ -1012,6 +1012,8 @@ div.dc-group,
 
 .xdc-preview-mes {
     display: block;
+    /* Like messages, so other text follows the style. */
+    color: var(--SmartThemeBodyColor);
     font-family: var(--xdc-theme-font, inherit);
     padding: 6px 10px;
     border: 1px solid var(--SmartThemeBorderColor, #444);

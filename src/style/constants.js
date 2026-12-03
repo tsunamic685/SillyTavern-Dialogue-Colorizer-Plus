@@ -6,6 +6,14 @@ export const ColorSource = Object.freeze({
     NONE: "none",
 });
 
+/** What color the rest of a message's text has: plain text, and italics, quotes and underlines the style doesn't color. */
+export const OtherTextSource = Object.freeze({
+    /** The theme's colors. */
+    THEME: "theme",
+    /** One color for plain text; the rest keeps the theme's colors. */
+    CUSTOM: "custom",
+});
+
 /** Where a character's gradient colors come from. */
 export const GradientSource = Object.freeze({
     /** Rotate the hue of the dialogue color. */
@@ -33,6 +41,8 @@ export const FontSource = Object.freeze({
 
 export const DEFAULT_COLOR_HEX = "#e18a24";
 export const DEFAULT_BUBBLE_HEX = "#3d2a18";
+/** SillyTavern's default text color. */
+export const DEFAULT_OTHER_TEXT_HEX = "#dcdcd2";
 export const DEFAULT_GRADIENT_END_HEX = "#b45ce1";
 
 export const MIN_GRADIENT_COLORS = 2;

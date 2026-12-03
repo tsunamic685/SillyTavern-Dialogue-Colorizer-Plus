@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { ExColor } from "../src/lib/ExColor.js";
 import { createDefaultStyle, isDefaultStyle, sanitizeStyle } from "../src/style/schema.js";
 import { evenlyBandedStops, evenlySpacedStops, sanitizeStops, toBands, toCssGradient } from "../src/style/stops.js";
-import { createSeparateBubble, resolveColors, resolveGradientStops } from "../src/style/resolve.js";
+import { createSeparateBubble, getOtherTextContrast, resolveColors, resolveGradientStops, resolveOtherText } from "../src/style/resolve.js";
 import { describeTheme, getMessageBackground, parseCssColor } from "../src/style/theme-colors.js";
 import { ensureContrast } from "../src/style/colors.js";
-import { buildCharacterCss, buildSharedCss, curveTiming, flickerCurve, getCycle } from "../src/style/css.js";
+import { buildCharacterCss, buildOtherTextCss, buildSharedCss, curveTiming, flickerCurve, getCycle } from "../src/style/css.js";
 import { ANIMATIONS, BUBBLE_ANIMATIONS, BUBBLE_EFFECTS, createLayer, EFFECTS, MAX_LAYERS, sanitizeLayers } from "../src/style/layers.js";
 
 const palette = { primary: ExColor.fromHex("#88ccff"), secondaries: [ExColor.fromHex("#ff8888"), ExColor.fromHex("#88ff88")] };
@@ -372,4 +372,47 @@ test("only clipped text is kept from jumping while scrolling", async () => {
     assert.ok((await rule(shimmer)).includes("mes_text") && !(await rule(shimmer)).includes("name_text"));
     assert.ok((await rule(style => { shimmer(style); style.targets.names = true; })).includes("name_text"));
     assert.ok(!(await rule(style => { shimmer(style); style.targets = { ...style.targets, names: true, dialogue: false }; })).includes("mes_text"));
+});
+
+test("other text keeps the theme's colors unless it's changed", () => {
+    const theme = {
+        text: { rgb: [220, 220, 210], alpha: 1 }, italics: { rgb: [145, 145, 145], alpha: 1 },
+        quotes: { rgb: [225, 138, 36], alpha: 1 }, underline: { rgb: [188, 231, 207], alpha: 0.5 }, shadow: { rgb: [0, 0, 0], alpha: 0.5 },
+    };
+    const contrast = (color, background) => {
+        const { r, g, b } = color.toRgb();
+        return ExColor.contrastRatio([r, g, b], background);
+    };
+    const light = [235, 225, 200];
+    const dark = [20, 20, 30];
+    const style = (otherText) => sanitizeStyle({ otherText });
+    const options = (background) => ({ theme, background, minContrast: 4.5 });
+
+    assert.equal(resolveOtherText(style({}), options(light)), null);
+    assert.equal(buildOtherTextCss("character|a.png", null), "");
+    // The theme's light text is hard to read on light bubbles, and fine on dark ones.
+    assert.ok(getOtherTextContrast(style({}), theme, light) < 3);
+    assert.ok(getOtherTextContrast(style({}), theme, dark) > 4.5);
+    assert.ok(getOtherTextContrast(style({ source: "custom", custom: "#202020" }), theme, light) < 3, "italics count too");
+
+    const readable = resolveOtherText(style({ readable: true }), options(light));
+    for (const key of ["text", "italics", "quotes", "underline"]) {
+        assert.ok(contrast(readable[key], light) >= 4.5, key);
+    }
+    // Dark text on light bubbles loses the dark shadow, light text on dark ones keeps it.
+    assert.equal(readable.shadow.toHex(), "ebe1c8");
+    assert.match(buildOtherTextCss("character|a.png", readable), /--SmartThemeShadowColor: #ebe1c8;/);
+    // Only as much as needed: already readable colors stay.
+    const onDark = resolveOtherText(style({ readable: true }), options(dark));
+    assert.deepEqual([onDark.text.toHex(), onDark.shadow], ["dcdcd2", null]);
+    assert.doesNotMatch(buildOtherTextCss("character|a.png", onDark), /Shadow/);
+    const custom = resolveOtherText(style({ source: "custom", custom: "#303030" }), options(light));
+    // The rest keeps the theme's colors, as they're shown: transparent ones on the background.
+    assert.deepEqual([custom.text.toHex(), custom.italics.toHex(), custom.underline.toHex()], ["303030", "919191", "d4e4cc"]);
+    const css = buildOtherTextCss("character|a.png", custom);
+    assert.ok(css.includes('[xdc-author_uid="character|a.png"]'));
+    assert.match(css, /--SmartThemeBodyColor: #303030;/);
+    assert.match(css, /--SmartThemeEmColor: #919191;/);
+
+    assert.deepEqual(style({ source: "x", custom: "red", readable: "yes" }).otherText, createDefaultStyle().otherText);
 });

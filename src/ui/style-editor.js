@@ -1,7 +1,7 @@
-import { ColorSource, FontSource, GradientSource, GradientType, MAX_GRADIENT_COLORS, MIN_GRADIENT_COLORS } from "../style/constants.js";
+import { ColorSource, FontSource, GradientSource, GradientType, MAX_GRADIENT_COLORS, MIN_GRADIENT_COLORS, OtherTextSource } from "../style/constants.js";
 import { ANIMATIONS, BUBBLE_ANIMATIONS, BUBBLE_EFFECTS, EFFECTS } from "../style/layers.js";
 import { createDefaultBubble, createDefaultStyle, toFontFamily, isDefaultStyle, stylesEqual } from "../style/schema.js";
-import { createSeparateBubble, getBubblePalette, resolveDialogueColor, resolveGradientStops } from "../style/resolve.js";
+import { createSeparateBubble, getBubblePalette, getOtherTextContrast, resolveDialogueColor, resolveGradientStops } from "../style/resolve.js";
 import { ExColor } from "../lib/ExColor.js";
 import { DEFAULT_COLOR_HEX } from "../style/constants.js";
 import { Popup, POPUP_RESULT, POPUP_TYPE } from "../st/host.js";
@@ -28,6 +28,9 @@ import { createLayerList } from "./layer-list.js";
 import { createReference } from "./reference.js";
 import { createImageInput } from "./image-input.js";
 import { createRevisionList } from "./revision-list.js";
+
+/** Below this contrast, other text on bubbles gets a notice. 3:1 is WCAG's looser minimum, so it's only for clear cases. */
+const OTHER_TEXT_NOTICE_CONTRAST = 3;
 
 /**
  * @typedef {import("../style/schema.js").CharacterStyle} CharacterStyle
@@ -120,6 +123,10 @@ class StyleEditor {
     #imageInput;
     /** A running request. @type {AbortController?} */
     #aiRequest = null;
+    #otherTextInputId = uniqueId();
+    #otherTextInput = createColorInput({ label: "Other text color", id: this.#otherTextInputId, onChange: (hex) => this.#change(style => style.otherText.custom = hex) });
+    /** How readable other text is on the bubbles, if it's on them and the theme's colors are used as they are. @type {number?} */
+    #otherTextContrast = null;
 
     /**
      * @param {STCharacter} stChar
@@ -376,6 +383,7 @@ class StyleEditor {
         this.#revisionList.refresh();
         this.#parts.text.colorInput.set(this.#style.color.custom);
         this.#parts.bubbles.colorInput.set(this.#style.bubble.color.custom);
+        this.#otherTextInput.set(this.#style.otherText.custom);
 
         const isDefault = isDefaultStyle(this.#style);
         this.#badge.textContent = isDefault ? "Default" : "Customized";
@@ -409,9 +417,12 @@ class StyleEditor {
             return { color, primary: (await palette()).primary, stops: await resolveGradientStops(part, color, palette) };
         };
         const resolved = { text: await resolvePart(style, getPalette), bubbles: await resolvePart(style.bubble, bubblePalette) };
+        const surface = await this.#services.styleSheets.getOtherTextSurface(this.#stChar);
         if (version !== this.#refreshVersion) {
             return;
         }
+        this.#otherTextContrast = surface.onBubble && !style.otherText.readable ? getOtherTextContrast(style, surface.theme, surface.background) : null;
+        this.#updateVisibility();
         for (const part of /** @type {const} */ (["text", "bubbles"])) {
             const { color, primary, stops } = resolved[part];
             const { avatarSwatch, gradientEditor } = this.#parts[part];
@@ -463,7 +474,7 @@ class StyleEditor {
         return h("div", { class: "xdc-preview-mes", "xdc-author_uid": this.#stChar.uid },
             h("div", { class: "xdc-preview-name" }, getCharacterInfo(this.#stChar).name || this.#stChar.avatarName),
             h("div", { class: "xdc-preview-text" },
-                h("q", {}, "“Did you hear that? Something's moving out there.”"), " ",
+                h("q", {}, "“Did you hear that? Something's moving out there.”"), " she whispers. ",
                 h("em", {}, "A floorboard creaks near the door."), " ",
                 h("q", {}, "“Stay behind me, and keep the lantern low.”")));
     }
@@ -618,6 +629,7 @@ class StyleEditor {
             () => this.#style.targets.bubbles && !document.body.classList.contains("bubblechat"));
         const usesBubbleLightness = () => this.#style.bubble.color.source === ColorSource.AVATAR
             || (this.#style.bubble.gradient.enabled && this.#style.bubble.gradient.source === GradientSource.AVATAR);
+        const readabilityNotice = () => this.#createReadabilityNotice();
 
         return this.#partPanel([
             this.#add(createSelect({
@@ -642,6 +654,18 @@ class StyleEditor {
             this.#when(lightness(), () => this.#style.targets.bubbles && !this.#style.bubble.separate),
             this.#when(separateCheckbox(), () => this.#style.targets.bubbles),
             bubbleStyleWarning(),
+            readabilityNotice(),
+            this.#add(createSelect({
+                label: "Other text", title: "Plain text, and italics, quotes and underlines that aren't colored above. Also the name and buttons of a message, if the name isn't colored.",
+                options: [[OtherTextSource.THEME, "Theme's colors"], [OtherTextSource.CUSTOM, "Custom color"]],
+                ...this.#bind(s => s.otherText.source, (s, v) => s.otherText.source = v),
+            })),
+            this.#when(createRow("Color", "Plain text. Italics, quotes and underlines keep the theme's colors.", this.#otherTextInputId, this.#otherTextInput.element),
+                () => this.#style.otherText.source === OtherTextSource.CUSTOM),
+            this.#add(createCheckbox({
+                label: "Keep other text readable", title: "Lightens or darkens it just enough to be readable on the bubbles, or on your theme's background without them. Uses the minimum contrast of the extension settings.",
+                ...this.#bind(s => s.otherText.readable, (s, v) => s.otherText.readable = v),
+            })),
         ], [
             this.#add(createSelect({
                 label: "Color", title: "Where the bubble color comes from.",
@@ -653,7 +677,21 @@ class StyleEditor {
             this.#when(lightness(), usesBubbleLightness),
             separateCheckbox(),
             bubbleStyleWarning(),
+            readabilityNotice(),
         ]);
+    }
+
+    /** Shown while other text is hard to read on the bubbles. */
+    #createReadabilityNotice() {
+        const contrast = h("span");
+        return this.#when(h("div", { class: "dc-ai-versions" },
+            this.#warning("Other text is hard to read on these bubbles (", contrast, ")."),
+            createButton("fa-wand-magic", "Make readable", "Lightens or darkens it just enough to be readable. Can be turned off under Color → Other text.",
+                () => this.#change(style => style.otherText.readable = true))), () => {
+            const ratio = this.#otherTextContrast;
+            contrast.textContent = ratio === null ? "" : `${ratio.toFixed(1)}:1`;
+            return ratio !== null && ratio < OTHER_TEXT_NOTICE_CONTRAST;
+        });
     }
 
     /** @param {boolean} separate */
@@ -1083,6 +1121,8 @@ class StyleEditor {
                 this.#when(send, isIdle), this.#when(preview, isIdle), this.#when(prompts, isIdle),
                 this.#when(busy, () => !isIdle()), this.#when(cancel, () => !isIdle())),
             this.#when(this.#aiResult, () => this.#ai.versions.length > 0 && !this.#ai.revision),
+            // Styles from the AI are previewed here.
+            this.#createReadabilityNotice(),
             h("details", { class: "dc-layer-more" }, h("summary", {}, "More options"), h("div", { class: "dc-group-body" },
                 this.#add(createSelect({
                     label: "Hard-to-read colors", title: "For this model: whether text colors from the AI are corrected if they're hard to read.",

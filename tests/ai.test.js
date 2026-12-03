@@ -24,6 +24,7 @@ const parse = (reply, parts = ALL, base = createDefaultStyle()) =>
 /** A style that's different from the default in every part. */
 const everything = () => sanitizeStyle({
     color: { source: "custom", custom: "#123456" }, targets: { dialogue: false, names: true, narration: true, bubbles: true }, narrationStrength: 20, bubbleLightness: 0.4,
+    otherText: { source: "custom", custom: "#222222", readable: true },
     gradient: { text: true, bubbles: true, source: "custom", stops: [{ color: "#ff0000", position: 10 }, { color: "dialogue", position: 80, opacity: 50 }], type: "radial", angle: 30, hueShift: 90, count: 5, banded: true },
     animations: [createLayer(ANIMATIONS, "pan", { bubbles: true, speed: 9 }), createLayer(ANIMATIONS, "shimmer", { color: "#00ff00" })],
     effects: [createLayer(EFFECTS, "glow", { size: 7 }), createLayer(EFFECTS, "underline", { line: "wavy" })],
@@ -445,4 +446,17 @@ test("the AI names its styles", () => {
     assert.throws(() => parse({ name: "Nothing" }));
     assert.ok(buildPrompt(promptOptions({ level: "frontier" })).prompt.includes("\"name\""));
     assert.ok(buildJsonSchema(ALL, fonts).required.includes("name"));
+});
+
+test("other text from the AI", () => {
+    const { style } = parse({ otherText: { color: "#112233", readable: true } });
+    assert.deepEqual(style.otherText, { source: "custom", custom: "#112233", readable: true });
+    const base = style;
+    assert.deepEqual(parse({ otherText: { color: "theme" } }, ALL, base).style.otherText, { source: "theme", custom: "#112233", readable: true });
+    assert.deepEqual(parse({ otherText: { readable: "false" } }, ALL, base).style.otherText, { ...base.otherText, readable: false });
+    const invalid = parse({ otherText: { color: "dark-ish" }, color: { source: "custom", custom: "#445566" } }, ALL, base);
+    assert.deepEqual(invalid.style.otherText, base.otherText);
+    assert.ok(invalid.ignored.some(text => text.includes("other text")));
+    // Only with the colors.
+    assert.throws(() => parse({ otherText: { color: "#000000" } }, ["font"]), UnusableReplyError);
 });

@@ -1,4 +1,4 @@
-import { ColorSource, FontSource, GradientSource, GradientType } from "./constants.js";
+import { ColorSource, FontSource, GradientSource, GradientType, OtherTextSource } from "./constants.js";
 import { ANIMATIONS, BUBBLE_ANIMATIONS, BUBBLE_EFFECTS, EFFECTS } from "./layers.js";
 import { DIALOGUE_COLOR_STOP } from "./stops.js";
 
@@ -44,6 +44,8 @@ const FIELDS = [
     ["Color", style => describeColor(style.color)],
     ["Colored", ({ targets }) => listed(["dialogue", "names", "narration"].filter(key => targets[/** @type {"names"} */ (key)]))],
     ["Narration tint", style => `${style.narrationStrength}%`],
+    ["Other text", ({ otherText }) => otherText.source === OtherTextSource.CUSTOM ? otherText.custom : "theme's colors"],
+    ["Keep other text readable", style => onOff(style.otherText.readable)],
     ["Font", style => describeFont(style.font)],
     ["Font size", style => `${style.font.size}%`],
     ["Font used for", ({ font }) => listed(["dialogue", "names", "other"].filter(key => font.targets[/** @type {"names"} */ (key)]))],

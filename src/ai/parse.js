@@ -1,6 +1,6 @@
 import { ExColor } from "../lib/ExColor.js";
 import { ensureContrast, withLightness } from "../style/colors.js";
-import { ColorSource, FontSource, GradientSource } from "../style/constants.js";
+import { ColorSource, FontSource, GradientSource, OtherTextSource } from "../style/constants.js";
 import { ANIMATIONS, BUBBLE_ANIMATIONS, BUBBLE_EFFECTS, createLayer, EFFECTS } from "../style/layers.js";
 import { createSeparateBubble } from "../style/resolve.js";
 import { sanitizeStyle, stylesEqual, toFontFamily } from "../style/schema.js";
@@ -248,6 +248,7 @@ export function parseStyleReply(reply, { base, parts, findFont, on = null, corre
         }
     }
     style.narrationStrength = toPercent(raw.narrationStrength) ?? style.narrationStrength;
+    readOtherText(reader, raw.otherText, style);
     style.gradient = reader.gradient(raw.gradient, base.gradient, "text");
 
     // Animations in the list of effects replace animations only if there's no list of their own, and the other way around.
@@ -287,6 +288,32 @@ function toName(value) {
         return "";
     }
     return name.length > 60 ? `${name.slice(0, 59)}…` : name;
+}
+
+/**
+ * @param {ReplyReader} reader
+ * @param {any} raw `{ color: "theme" | "#rrggbb", readable }`.
+ * @param {CharacterStyle} style Changed in place.
+ */
+function readOtherText(reader, raw, style) {
+    if (!isObject(raw)) {
+        return;
+    }
+    const color = raw.color ?? raw.custom;
+    if (typeof color === "string" && /^(theme|none|default)$/i.test(color.trim())) {
+        style.otherText.source = OtherTextSource.THEME;
+    }
+    else if (color !== undefined) {
+        const hex = toHex(color);
+        if (hex) {
+            style.otherText.source = OtherTextSource.CUSTOM;
+            style.otherText.custom = hex;
+        }
+        else {
+            reader.ignored.push("an other text color that isn't valid");
+        }
+    }
+    style.otherText.readable = toBoolean(raw.readable) ?? style.otherText.readable;
 }
 
 /**
