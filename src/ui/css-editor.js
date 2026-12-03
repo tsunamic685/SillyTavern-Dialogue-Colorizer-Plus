@@ -77,7 +77,12 @@ function createColorValue(value, onCommit) {
     custom.hidden = !!themeLabel;
     select.addEventListener("change", () => {
         custom.hidden = select.value !== "";
-        onCommit(select.value || "rgba(255, 255, 255, 1)");
+        const next = select.value || "rgba(255, 255, 255, 1)";
+        if (!select.value) {
+            text.value = next;
+            picker.set(next);
+        }
+        onCommit(next);
     });
     return h("span", { class: "dc-css-color" }, select, custom);
 }
@@ -258,10 +263,21 @@ export function createCssEditor({ get, set }) {
     const visual = h("div", { class: "dc-css-visual" });
     const code = h("textarea", { class: "text_pole dc-prompt-area dc-css-code", rows: 16, spellcheck: false, placeholder: "No CSS yet." });
     let codeTimer = 0;
+    /** Typing is shown after a pause; leaving the box, like to press Save, shows it at once. */
+    const flushCode = () => {
+        if (codeTimer) {
+            clearTimeout(codeTimer);
+            codeTimer = 0;
+            if (code.value !== css) {
+                update(code.value, false);
+            }
+        }
+    };
     code.addEventListener("input", () => {
         clearTimeout(codeTimer);
-        codeTimer = window.setTimeout(() => update(code.value, false), 400);
+        codeTimer = window.setTimeout(flushCode, 400);
     });
+    code.addEventListener("blur", flushCode);
     const codeView = h("div", { class: "dc-css-code-view" },
         h("small", { class: "dc-hint" }, "The same CSS as code. Changes show right away; what the controls don't understand is only edited here."),
         code);
@@ -444,9 +460,9 @@ export function createCssEditor({ get, set }) {
         }
         if (!isRoot) {
             extras.push(createButton("fa-wand-magic-sparkles", "Pulsing glow", "A glow in its text color that comes and goes.", () => {
-                const withKeyframes = addAtRule(css, GLOW_PRESET.keyframes);
-                const index = getRules(parseCss(withKeyframes)).findIndex(other => other.selector === rule.selector);
-                update(setDeclaration(withKeyframes, index, "animation", GLOW_PRESET.value), true);
+                // Keyframes go after the rules, so the rule keeps its index.
+                const withKeyframes = keyframes.includes(GLOW_PRESET.name) ? css : addAtRule(css, GLOW_PRESET.keyframes);
+                update(setDeclaration(withKeyframes, ruleIndex, "animation", GLOW_PRESET.value), true);
             }));
         }
 
@@ -504,7 +520,11 @@ export function createCssEditor({ get, set }) {
         refresh() {
             const next = get();
             if (next !== css) {
+                // Changed elsewhere, like by Undo: that wins over typing that isn't shown yet.
+                clearTimeout(codeTimer);
+                codeTimer = 0;
                 css = next;
+                code.value = css;
                 render();
             }
         },

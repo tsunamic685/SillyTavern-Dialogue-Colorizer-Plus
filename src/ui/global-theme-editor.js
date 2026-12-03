@@ -47,6 +47,8 @@ export async function askThemeName(suggestion) {
  * @param {(message: string, type: "error" | "success") => void} notify
  */
 async function openGlobalThemeEditor(themeLayer, notify) {
+    /** Who shows the preview. */
+    const owner = {};
     const start = fromStTheme(power_user);
     let theme = structuredClone(start);
     /** @type {Popup?} */
@@ -57,7 +59,7 @@ async function openGlobalThemeEditor(themeLayer, notify) {
             const next = structuredClone(theme);
             update(next);
             theme = sanitizeTheme(next);
-            themeLayer.preview = theme;
+            themeLayer.setPreview(owner, theme);
             controls.forEach(control => control.sync());
         },
         notify,
@@ -79,7 +81,7 @@ async function openGlobalThemeEditor(themeLayer, notify) {
     const compare = createHoldButton("fa-code-compare", "Compare", "Hold to see your current theme.", held => themeLayer.compare(held ? null : undefined));
     const undo = createButton("fa-rotate-left", "Undo changes", "Go back to your current theme, as it was when this opened.", () => {
         theme = structuredClone(start);
-        themeLayer.preview = theme;
+        themeLayer.setPreview(owner, theme);
         controls.forEach(control => control.sync());
     });
     for (const button of [compare, undo]) {
@@ -95,7 +97,7 @@ async function openGlobalThemeEditor(themeLayer, notify) {
     popup = new Popup(content, POPUP_TYPE.TEXT, "", { okButton: "Close", wide: true, large: false, allowVerticalScrolling: true, leftAlign: true });
     popup.dlg.classList.add("dc-editor-popup", "dc-theme-popup", PROTECTED_CLASS);
     // The preview shows what's saved: without the Custom CSS too.
-    themeLayer.preview = theme;
+    themeLayer.setPreview(owner, theme);
     /** @type {import("./dock.js").Dock?} */
     let dock = null;
     try {
@@ -109,7 +111,7 @@ async function openGlobalThemeEditor(themeLayer, notify) {
         clearHighlight();
         dock?.destroy();
         themeLayer.compare(undefined);
-        themeLayer.preview = null;
+        themeLayer.setPreview(owner, undefined);
     }
 }
 

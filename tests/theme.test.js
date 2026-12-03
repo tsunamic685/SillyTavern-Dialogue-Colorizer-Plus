@@ -144,3 +144,34 @@ test("themes can be kept by name, apart from characters and SillyTavern's themes
     assert.equal(reloaded.getSavedTheme("T1")?.blur, 3);
     assert.equal(reloaded.listSavedThemes().length, MAX_SAVED_THEMES - 1);
 });
+
+test("an imported theme file keeps the current values of what it lacks", () => {
+    const current = sanitizeTheme({ chatStyle: "bubbles", shadowWidth: 4, chatAvatars: false, css: ".a {}" });
+    const imported = fromStTheme({ main_text_color: "rgb(1, 2, 3)", custom_css: ".b {}" }, current);
+    assert.equal(imported.colors.text, "rgba(1, 2, 3, 1)");
+    assert.equal(imported.colors.quotes, current.colors.quotes);
+    assert.deepEqual([imported.chatStyle, imported.shadowWidth, imported.chatAvatars, imported.css], ["bubbles", 4, false, ".b {}"]);
+});
+
+test("saved themes are matched without copying them, and renames tell the theme layer", () => {
+    const store = new SettingsStore({}, () => {});
+    const theme = fromStTheme(settings);
+    const version = store.savedThemesVersion;
+    store.setSavedTheme("A", theme);
+    assert.ok(store.savedThemesVersion > version);
+    assert.ok(store.isSavedTheme("A", JSON.stringify(sanitizeTheme(theme))));
+    assert.equal(store.isSavedTheme("A", JSON.stringify({ ...theme, blur: 1 })), false);
+    assert.equal(store.isSavedTheme("B", JSON.stringify(theme)), false);
+
+    /** @type {string[]} */
+    const told = [];
+    store.onThemeChanged(character => told.push(character.avatarName));
+    store.setTheme(ref("a.png"), theme);
+    told.length = 0;
+    store.moveStyle("character", "a.png", "b.png");
+    assert.deepEqual(told, ["a.png", "b.png"]);
+    told.length = 0;
+    // Nothing to move: nobody is told.
+    store.moveStyle("character", "x.png", "y.png");
+    assert.deepEqual(told, []);
+});

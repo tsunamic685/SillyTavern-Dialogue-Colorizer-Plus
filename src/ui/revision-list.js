@@ -62,7 +62,10 @@ export function createRevisionList({ stChar, revisions, getStyle, getSaved, getB
     const deleted = new Set();
     /** Whose name is being edited. @type {string?} */
     let editing = null;
-    let parts = Object.keys(partNames);
+    // The theme is only restored when asked: older revisions record a character without a theme, and restoring their
+    // colors shouldn't remove it. Revisions saved because the theme changed turn it on, until the user sets it.
+    let parts = Object.keys(partNames).filter(key => key !== "theme");
+    let themeChipSet = false;
     let state = "loading";
     let version = 0;
 
@@ -158,6 +161,10 @@ export function createRevisionList({ stChar, revisions, getStyle, getSaved, getB
 
     /** @param {Revision} revision */
     function preview(revision) {
+        if (canHaveTheme && !themeChipSet && revision.theme !== undefined && (revision.cause === "theme") !== parts.includes("theme")) {
+            parts = revision.cause === "theme" ? [...parts, "theme"] : parts.filter(key => key !== "theme");
+            partChips.forEach(chip => chip.sync());
+        }
         const theme = getThemeResult(revision);
         onPreview({ id: revision.id, label: getRevisionLabel(revision), style: getResult(revision), ...(theme !== undefined ? { theme } : {}) });
     }
@@ -318,6 +325,7 @@ export function createRevisionList({ stChar, revisions, getStyle, getSaved, getB
     const partChips = Object.entries(partNames).map(([key, label]) => createCheckbox({
         label, chip: true, get: () => parts.includes(key),
         set: (value) => {
+            themeChipSet ||= key === "theme";
             parts = Object.keys(partNames).filter(other => other === key ? value : parts.includes(other));
             const previewed = list.find(({ id }) => id === getPreviewed());
             if (previewed) {
@@ -327,7 +335,7 @@ export function createRevisionList({ stChar, revisions, getStyle, getSaved, getB
                 render();
             }
         },
-    }).element);
+    }));
     const sourceRow = createRow("Revisions of", "Revisions of other characters can be used too, like presets.", sourceSelect.id, sourceSelect);
     sourceRow.classList.add("displayNone");
 
@@ -338,7 +346,7 @@ export function createRevisionList({ stChar, revisions, getStyle, getSaved, getB
                 createRow("Note", "", note.id, note),
                 h("div", { class: "dc-button-row" }, save)),
             sourceRow,
-            h("div", { class: "dc-row", title: "Everything else stays as it is." }, h("label", {}, "Restore"), h("div", { class: "dc-chips" }, ...partChips)),
+            h("div", { class: "dc-row", title: "Everything else stays as it is." }, h("label", {}, "Restore"), h("div", { class: "dc-chips" }, ...partChips.map(chip => chip.element))),
             items),
         open() {
             load();

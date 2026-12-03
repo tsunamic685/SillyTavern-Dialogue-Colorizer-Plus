@@ -110,9 +110,10 @@ export const themesEqual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
  * @param {Record<string, any>} settings SillyTavern's settings (`power_user`) or a theme file.
+ * @param {Theme=} base Used for what's missing, as SillyTavern keeps the current value of settings a theme file lacks.
  * @returns {Theme}
  */
-export function fromStTheme(settings) {
+export function fromStTheme(settings, base) {
     const chatStyle = Object.entries(CHAT_STYLES).find(([, value]) => value === Number(settings.chat_display))?.[0];
     const avatarStyle = Object.entries(AVATAR_STYLES).find(([, value]) => value === Number(settings.avatar_style))?.[0];
     /** @param {any} value The opposite of what the theme stores. */
@@ -128,7 +129,7 @@ export function fromStTheme(settings) {
         shadows: not(settings.noShadows),
         chatAvatars: not(settings.hideChatAvatars_enabled),
         css: settings.custom_css,
-    });
+    }, base);
 }
 
 /**

@@ -56,8 +56,7 @@ function importThemeFile(change, notify) {
             if (parsed === null || typeof parsed !== "object" || !("main_text_color" in parsed || "custom_css" in parsed)) {
                 throw new Error("It isn't a SillyTavern theme.");
             }
-            const imported = fromStTheme(parsed);
-            change(theme => Object.assign(theme, imported));
+            change(theme => Object.assign(theme, fromStTheme(parsed, theme)));
             notify(`Took over “${typeof parsed.name === "string" ? parsed.name : file.name}”. Nothing is saved until you save.`, "success");
         }
         catch (error) {

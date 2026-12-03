@@ -1,3 +1,4 @@
+import { PROTECTED_CLASS } from "./theme-layer.js";
 import { toStTheme } from "../theme/schema.js";
 import { power_user, saveSettingsDebounced } from "./host.js";
 
@@ -56,9 +57,20 @@ export async function saveGlobalTheme(theme, name, { apply }) {
     const transfer = new DataTransfer();
     transfer.items.add(file);
     input.files = transfer.files;
-    input.dispatchEvent(new Event("change"));
-    if (!await waitFor(() => listGlobalThemeNames().includes(name), 15000)) {
-        throw new Error("SillyTavern didn't save the theme. Check its message, and the server connection.");
+    // SillyTavern may ask first, like about @import lines; its popups stay readable whatever the theme does.
+    const protect = new MutationObserver(records => records.flatMap(record => [...record.addedNodes])
+        .forEach(node => node instanceof HTMLDialogElement && node.classList.add(PROTECTED_CLASS)));
+    protect.observe(document.body, { childList: true });
+    try {
+        input.dispatchEvent(new Event("change"));
+        // SillyTavern empties the input when it's done, saved or not, however long it asked for.
+        await waitFor(() => !input.files?.length, 30 * 60 * 1000);
+    }
+    finally {
+        protect.disconnect();
+    }
+    if (!listGlobalThemeNames().includes(name)) {
+        throw new Error("SillyTavern didn't save the theme. Its message says why.");
     }
 
     if (apply) {

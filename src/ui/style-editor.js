@@ -35,8 +35,8 @@ import { createRevisionList } from "./revision-list.js";
 import { createThemeControls } from "./theme-controls.js";
 import { exportThemeFile } from "../st/global-themes.js";
 import { MAX_SAVED_THEMES, toSavedThemeName } from "../settings/store.js";
-import { getCurrentCharacter, isInGroupChat } from "../st/events.js";
-import { fromStTheme, sanitizeTheme, themesEqual } from "../theme/schema.js";
+import { getCurrentCharacter } from "../st/events.js";
+import { fromStTheme, sanitizeTheme } from "../theme/schema.js";
 
 /** Below this contrast, other text on bubbles gets a notice. 3:1 is WCAG's looser minimum, so it's only for clear cases. */
 const OTHER_TEXT_NOTICE_CONTRAST = 3;
@@ -141,6 +141,12 @@ class StyleEditor {
     #theme = null;
     /** @type {import("../theme/schema.js").Theme?} */
     #savedTheme = null;
+    /** @type {WeakMap<object, string>} */
+    #jsonOf = new WeakMap();
+    /** The preview this editor shows on the page; `undefined` if none. @type {import("../theme/schema.js").Theme? | undefined} */
+    #sentPreview = undefined;
+    /** What the page showed when the editor opened: the character's theme, or `null` for the global one. @type {import("../theme/schema.js").Theme?} */
+    #initialPageTheme = null;
     /** Whether the saved theme is shown on the page while the Theme tab is open, though it wouldn't be otherwise. */
     #previewOnPage = false;
     /** The saved theme when the editor opened. @type {import("../theme/schema.js").Theme?} */
@@ -162,6 +168,7 @@ class StyleEditor {
         this.#ai = new AiSession(this.#style);
         this.#savedTheme = services.store.getTheme(stChar);
         this.#initialTheme = structuredClone(this.#savedTheme);
+        this.#initialPageTheme = services.themeLayer.getChatTheme();
         this.#theme = structuredClone(this.#savedTheme);
 
         this.#parts = {
@@ -251,7 +258,7 @@ class StyleEditor {
             dock?.destroy();
             this.#compare(false);
             this.#closed = true;
-            this.#services.themeLayer.preview = null;
+            this.#services.themeLayer.setPreview(this, undefined);
             this.#aiRequest?.abort();
             this.#showPreview(null);
             this.#reference.destroy();
@@ -282,7 +289,7 @@ class StyleEditor {
     }
 
     /**
-     * While held, shows how it looked when the editor opened: the style, and the theme if one is previewed.
+     * While held, shows how it looked when the editor opened: the style, and the page's theme.
      *
      * @param {boolean} held
      */
@@ -290,9 +297,7 @@ class StyleEditor {
         const { themeLayer } = this.#services;
         if (held && !this.#closed) {
             this.#showPreview(this.#initial);
-            if (themeLayer.preview) {
-                themeLayer.compare(this.#initialTheme);
-            }
+            themeLayer.compare(this.#initialPageTheme);
         }
         else {
             this.#showPreview(!this.#closed && this.#ai.isPending ? this.#style : null);
@@ -369,6 +374,9 @@ class StyleEditor {
         if (!this.#ai.isPending && !restoresTheme) {
             this.#previewRevision(null);
             return true;
+        }
+        if (restoresTheme && !await this.#confirmDiscardThemeChanges()) {
+            return false;
         }
         if (!this.#ai.isPending) {
             if (!await this.#saveRevision("restore")) {
@@ -809,7 +817,22 @@ class StyleEditor {
      * @param {import("../theme/schema.js").Theme?} b
      */
     #themesSame(a, b) {
-        return a === b || (!!a && !!b && themesEqual(a, b));
+        return a === b || (!!a && !!b && this.#toJson(a) === this.#toJson(b));
+    }
+
+    /**
+     * Themes are replaced, never changed, so each is turned into text once. Refreshing compares them often, and their
+     * CSS can be long.
+     *
+     * @param {import("../theme/schema.js").Theme} theme
+     */
+    #toJson(theme) {
+        let json = this.#jsonOf.get(theme);
+        if (json === undefined) {
+            json = JSON.stringify(theme);
+            this.#jsonOf.set(theme, json);
+        }
+        return json;
     }
 
     /** Whether the theme was changed and not saved. */
@@ -838,12 +861,13 @@ class StyleEditor {
      * A revision's theme is shown while it's previewed.
      */
     #showThemePreview() {
+        // A revision without a theme shows the global theme: restoring it removes the character's.
         const revisionTheme = this.#ai.revision?.theme;
         const wanted = this.#theme && (this.#isThemePending() || (lastTab === "theme" && this.#previewOnPage));
-        const shown = this.#closed ? null : revisionTheme ?? (wanted ? this.#theme : null);
-        const { themeLayer } = this.#services;
-        if (!this.#themesSame(shown, themeLayer.preview)) {
-            themeLayer.preview = shown;
+        const shown = this.#closed ? undefined : (revisionTheme !== undefined ? revisionTheme : (wanted ? this.#theme : undefined));
+        if (shown !== this.#sentPreview) {
+            this.#sentPreview = shown;
+            this.#services.themeLayer.setPreview(this, shown);
         }
     }
 
@@ -883,8 +907,7 @@ class StyleEditor {
 
     /** @returns {boolean} Whether the character's saved theme shows on the page anyway, without a preview. */
     #isThemeShownAnyway() {
-        return this.#savedTheme !== null && this.#services.store.core.themes.enabled && !isInGroupChat()
-            && getCurrentCharacter()?.uid === this.#stChar.uid;
+        return this.#savedTheme !== null && getCurrentCharacter()?.uid === this.#stChar.uid && this.#services.themeLayer.getChatTheme() !== null;
     }
 
     /** @returns {string} What the page shows, and why. */
@@ -893,8 +916,9 @@ class StyleEditor {
         if (!this.#theme) {
             return "";
         }
-        if (this.#ai.revision?.theme) {
-            return "The page shows the theme of the revision you're previewing.";
+        if (this.#ai.revision?.theme !== undefined) {
+            return this.#ai.revision.theme ? "The page shows the theme of the revision you're previewing."
+                : "The page shows your global theme: the revision you're previewing has no theme.";
         }
         if (this.#isThemePending()) {
             return "The whole page previews your unsaved changes. Save keeps them; closing the editor asks first.";
@@ -954,6 +978,18 @@ class StyleEditor {
         }
     }
 
+    /** @returns {Promise<boolean>} Whether to go on: there are no unsaved theme changes, or they may be discarded. */
+    async #confirmDiscardThemeChanges() {
+        if (!this.#isThemePending()) {
+            return true;
+        }
+        const popup = new Popup(h("div", {}, h("h3", {}, "Discard your theme changes?"), h("p", {}, "They aren't saved yet, so they'd be lost.")), POPUP_TYPE.CONFIRM, "", {
+            okButton: "Discard", cancelButton: "Cancel", defaultResult: POPUP_RESULT.CANCELLED,
+        });
+        popup.dlg.classList.add("dc-reset-popup", PROTECTED_CLASS);
+        return await popup.show() === POPUP_RESULT.AFFIRMATIVE;
+    }
+
     /**
      * Makes a saved theme this character's theme, or removes it. Saved at once, like the other switches.
      *
@@ -962,15 +998,9 @@ class StyleEditor {
      */
     async #toggleSavedTheme(name, on) {
         const theme = on ? this.#services.store.getSavedTheme(name) : null;
-        if (this.#isThemePending()) {
-            const popup = new Popup(h("div", {}, h("h3", {}, "Discard your theme changes?"), h("p", {}, "They aren't saved yet.")), POPUP_TYPE.CONFIRM, "", {
-                okButton: "Discard", cancelButton: "Cancel", defaultResult: POPUP_RESULT.CANCELLED,
-            });
-            popup.dlg.classList.add("dc-reset-popup", PROTECTED_CLASS);
-            if (await popup.show() !== POPUP_RESULT.AFFIRMATIVE) {
-                this.refresh();
-                return;
-            }
+        if (!await this.#confirmDiscardThemeChanges()) {
+            this.refresh();
+            return;
         }
         if ((on && !theme) || !await this.#saveRevision("theme")) {
             this.refresh();
@@ -985,6 +1015,8 @@ class StyleEditor {
         /** The switch of each saved theme, rebuilt only when the names change. @type {Map<string, HTMLInputElement>} */
         let switches = new Map();
         let shownNames = "";
+        /** What the switches were last set for. @type {any[]} */
+        let lastChecked = [];
         const sync = () => {
             const names = store.listSavedThemes();
             if (names.join("\n") !== shownNames) {
@@ -1002,8 +1034,12 @@ class StyleEditor {
                             this.#safe(createButton("fa-trash-can", "", `Delete “${name}”. Asks first.`, () => this.#deleteSavedTheme(name))));
                     })));
             }
-            for (const [name, input] of switches) {
-                input.checked = this.#savedTheme !== null && this.#themesSame(this.#savedTheme, store.getSavedTheme(name));
+            const checkedFor = [this.#savedTheme, store.savedThemesVersion, shownNames];
+            if (checkedFor.some((value, i) => value !== lastChecked[i])) {
+                lastChecked = checkedFor;
+                for (const [name, input] of switches) {
+                    input.checked = this.#savedTheme !== null && store.isSavedTheme(name, this.#toJson(this.#savedTheme));
+                }
             }
         };
         this.#controls.push({ element: list, sync });
@@ -1059,7 +1095,7 @@ class StyleEditor {
             this.#when(h("div", { class: "dc-theme-actions" },
                 status,
                 h("div", { class: "dc-button-row" },
-                    this.#when(previewButton, () => !this.#isThemePending() && !this.#isThemeShownAnyway() && !this.#ai.revision?.theme),
+                    this.#when(previewButton, () => !this.#isThemePending() && !this.#isThemeShownAnyway() && this.#ai.revision?.theme === undefined),
                     this.#when(createButton("fa-floppy-disk", "Save", "Save it as this character's theme.", () => this.#saveTheme()), () => this.#isThemePending()),
                     this.#when(this.#safe(createButton("fa-rotate-left", "Undo theme changes", "Go back to the saved theme.", () => {
                         this.#theme = structuredClone(this.#savedTheme);

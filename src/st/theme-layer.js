@@ -145,14 +145,19 @@ export class ThemeLayer {
     #watched = null;
     #globalObserver = new MutationObserver(() => this.update());
     /** What was shown last: the theme and the global CSS. */
-    #shown = "";
+    /** @type {[Theme?, string]?} */
+    #shown = null;
     #note;
     /** Under SillyTavern's UI Theme menu, while something else is shown over its theme. */
     #themeNote;
     /** @type {Theme?} */
     #applied = null;
-    /** @type {Theme?} */
-    #preview = null;
+    /**
+     * Previews, by who shows them, like an editor. The last one set is shown; `null` shows the global theme.
+     *
+     * @type {Map<object, Theme?>}
+     */
+    #previews = new Map();
     /** Shown while comparing, over anything else; `null` shows the global theme. @type {{ theme: Theme? }?} */
     #compare = null;
 
@@ -191,14 +196,25 @@ export class ThemeLayer {
         store.onCoreChanged(() => this.update());
     }
 
-    /** Shown instead of any character's theme, like while one is edited. `null` ends it. */
-    get preview() {
-        return this.#preview;
+    /**
+     * Shows a theme instead of any character's theme, like while one is edited. Each editor has its own preview; the
+     * one set last is shown, and when it ends, the one before it is shown again.
+     *
+     * @param {object} owner Who shows it.
+     * @param {Theme? | undefined} theme `null` shows the global theme; `undefined` ends the preview. Not changed
+     * afterwards, as it's kept as it is.
+     */
+    setPreview(owner, theme) {
+        this.#previews.delete(owner);
+        if (theme !== undefined) {
+            this.#previews.set(owner, theme);
+        }
+        this.update();
     }
 
-    set preview(theme) {
-        this.#preview = theme && structuredClone(theme);
-        this.update();
+    /** @returns {boolean} Whether a preview is shown. */
+    get isPreviewing() {
+        return this.#previews.size > 0;
     }
 
     /**
@@ -214,8 +230,8 @@ export class ThemeLayer {
 
     /** @returns {Theme?} The theme of the current chat, without a preview. */
     getChatTheme() {
-        const { enabled, themes } = this.#store.core;
-        if (!enabled || !themes.enabled || isInGroupChat()) {
+        // Only their own switch: "Color messages" is about dialogue colors.
+        if (!this.#store.core.themes.enabled || isInGroupChat()) {
             return null;
         }
         const character = getCurrentCharacter();
@@ -224,16 +240,18 @@ export class ThemeLayer {
 
     /** Shows the right theme, like after the chat changed. */
     update() {
-        const theme = this.#compare ? this.#compare.theme : this.#preview ?? this.getChatTheme();
+        const previews = [...this.#previews.values()];
+        const theme = this.#compare ? this.#compare.theme : (previews.length > 0 ? previews[previews.length - 1] : this.getChatTheme());
         this.#describeOverride(theme);
         const element = this.#watchGlobalCss();
         const globalCss = element?.textContent ?? "";
-        const shown = JSON.stringify([theme, globalCss]);
-        if (shown === this.#shown) {
+        // Previews are new objects when they change, and the same one while they don't; comparing is the fallback.
+        const same = (/** @type {Theme?} */ a, /** @type {Theme?} */ b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+        if (this.#shown && this.#shown[1] === globalCss && same(this.#shown[0], theme)) {
             return;
         }
-        const themeChanged = JSON.stringify(theme) !== JSON.stringify(this.#applied);
-        this.#shown = shown;
+        const themeChanged = !same(theme, this.#applied);
+        this.#shown = [theme, globalCss];
         this.#applied = theme;
         this.#style.textContent = theme ? buildThemeCss(theme) : "";
         this.#css.textContent = !theme ? "" : (CAN_SCOPE ? scopeCss(theme.css, `.${PROTECTED_CLASS}`) : theme.css);
@@ -251,7 +269,7 @@ export class ThemeLayer {
      */
     #describeOverride(theme) {
         let text = "";
-        if (theme && (this.#compare || this.#preview)) {
+        if (theme && (this.#compare || this.#previews.size > 0)) {
             text = "A theme from the Dialogue Colorizer editor is previewed over this one. It goes away when the changes are saved or undone, or the editor is closed.";
         }
         else if (theme) {

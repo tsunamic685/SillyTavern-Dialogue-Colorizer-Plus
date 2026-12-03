@@ -13,7 +13,6 @@ const SETTINGS_VERSION = 2;
  * @typedef {{ character: CharacterRef, origin: any }} StyleChange
  */
 
-/** Holds the core settings and everyone's styles. */
 /** Settings are sent whole on every change, so saved themes are limited. */
 export const MAX_SAVED_THEMES = 50;
 
@@ -25,6 +24,7 @@ export function toSavedThemeName(name) {
     return typeof name === "string" ? name.replace(/\s+/g, " ").trim().slice(0, 80) : "";
 }
 
+/** Holds the core settings, everyone's styles and themes, and the saved themes. */
 export class SettingsStore {
     #root;
     #save;
@@ -158,11 +158,13 @@ export class SettingsStore {
             return;
         }
         let moved = false;
+        let themeMoved = false;
         // Themes go along with styles.
         for (const records of [this.#stylesOf(type), this.#themesOf(type)]) {
             if (!records || !Object.hasOwn(records, from)) {
                 continue;
             }
+            themeMoved ||= records === this.#themesOf(type);
             if (to !== null) {
                 records[to] = structuredClone(records[from]);
             }
@@ -173,6 +175,16 @@ export class SettingsStore {
         }
         if (moved) {
             this.#save();
+        }
+        if (themeMoved) {
+            // The open chat may be the renamed character's, which shows its theme by its new name.
+            const names = [...(keep ? [] : [from]), ...(to !== null ? [to] : [])];
+            for (const avatarName of names) {
+                const character = { type, avatarName, uid: `${type}|${avatarName}` };
+                for (const listener of [...this.#themeListeners]) {
+                    listener(character);
+                }
+            }
         }
     }
 
@@ -215,6 +227,29 @@ export class SettingsStore {
         return () => this.#themeListeners.delete(listener);
     }
 
+    /** Changes whenever a saved theme does. */
+    savedThemesVersion = 0;
+    /** @type {WeakMap<object, string>} */
+    #savedJson = new WeakMap();
+
+    /**
+     * @param {string} name
+     * @param {string} json A theme, as JSON.
+     * @returns {boolean} Whether the saved theme of that name is the same.
+     */
+    isSavedTheme(name, json) {
+        const { saved } = this.#root.themes;
+        if (!Object.hasOwn(saved, name)) {
+            return false;
+        }
+        let own = this.#savedJson.get(saved[name]);
+        if (own === undefined) {
+            own = JSON.stringify(saved[name]);
+            this.#savedJson.set(saved[name], own);
+        }
+        return own === json;
+    }
+
     /** @returns {string[]} The names of the saved themes, sorted. */
     listSavedThemes() {
         return Object.keys(this.#root.themes.saved).sort((a, b) => a.localeCompare(b));
@@ -251,6 +286,7 @@ export class SettingsStore {
         else {
             return false;
         }
+        this.savedThemesVersion++;
         this.#save();
         return true;
     }
