@@ -1,3 +1,4 @@
+import { closeQuietly } from "./dock.js";
 import { PROTECTED_CLASS } from "../st/theme-layer.js";
 import { describeSelector, PARTS } from "../theme/css-values.js";
 import { h } from "./controls.js";
@@ -59,7 +60,7 @@ export function getCandidates(element) {
 export function pickElement() {
     // Docked editors don't keep the page from being clicked, so they stay.
     const dialogs = /** @type {HTMLDialogElement[]} */ ([...document.querySelectorAll("dialog[open]")]).filter(dialog => dialog.matches(":modal"));
-    dialogs.forEach(dialog => dialog.close());
+    dialogs.forEach(closeQuietly);
 
     const box = h("div", { class: "dc-pick-box" });
     const label = h("div", { class: "dc-pick-label" });

@@ -70,7 +70,7 @@ async function openGlobalThemeEditor(themeLayer, notify) {
             return;
         }
         try {
-            await saveGlobalTheme(theme, name, { apply: true });
+            await saveGlobalTheme(theme, name);
             notify(`Saved and switched to the theme “${name}”.`, "success");
             await popup?.completeAffirmative();
         }
@@ -100,6 +100,7 @@ async function openGlobalThemeEditor(themeLayer, notify) {
     themeLayer.setPreview(owner, theme);
     /** @type {import("./dock.js").Dock?} */
     let dock = null;
+    const endProtection = themeLayer.protect();
     try {
         const shown = popup.show();
         dock = createDock(popup.dlg);
@@ -108,6 +109,7 @@ async function openGlobalThemeEditor(themeLayer, notify) {
         await shown;
     }
     finally {
+        endProtection();
         clearHighlight();
         dock?.destroy();
         themeLayer.compare(undefined);

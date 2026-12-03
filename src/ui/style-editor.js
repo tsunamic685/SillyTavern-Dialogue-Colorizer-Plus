@@ -36,7 +36,7 @@ import { createThemeControls } from "./theme-controls.js";
 import { exportThemeFile } from "../st/global-themes.js";
 import { MAX_SAVED_THEMES, toSavedThemeName } from "../settings/store.js";
 import { getCurrentCharacter } from "../st/events.js";
-import { fromStTheme, sanitizeTheme } from "../theme/schema.js";
+import { fromStTheme, sanitizeTheme, themesEqual } from "../theme/schema.js";
 
 /** Below this contrast, other text on bubbles gets a notice. 3:1 is WCAG's looser minimum, so it's only for clear cases. */
 const OTHER_TEXT_NOTICE_CONTRAST = 3;
@@ -141,8 +141,6 @@ class StyleEditor {
     #theme = null;
     /** @type {import("../theme/schema.js").Theme?} */
     #savedTheme = null;
-    /** @type {WeakMap<object, string>} */
-    #jsonOf = new WeakMap();
     /** The preview this editor shows on the page; `undefined` if none. @type {import("../theme/schema.js").Theme? | undefined} */
     #sentPreview = undefined;
     /** What the page showed when the editor opened: the character's theme, or `null` for the global one. @type {import("../theme/schema.js").Theme?} */
@@ -191,10 +189,18 @@ class StyleEditor {
             onPreview: preview => this.#previewRevision(preview),
             onApply: () => this.#applyPending(),
         });
-        this.#undoButton = createButton("fa-rotate-left", "Undo changes", "Go back to how it was when you opened the editor.", async () => {
+        this.#undoButton = createButton("fa-rotate-left", "Undo changes", "Go back to how it was when you opened the editor: the style and the theme.", async () => {
             if (await this.#saveRevision("undo")) {
                 this.#discardAi();
                 this.#replace(this.#initial);
+                if (!themesEqual(this.#savedTheme, this.#initialTheme)) {
+                    this.#storeTheme(structuredClone(this.#initialTheme));
+                }
+                else if (this.#isThemePending()) {
+                    this.#theme = structuredClone(this.#savedTheme);
+                    this.#showThemePreview();
+                    this.refresh();
+                }
             }
         });
         this.#resetButton = createButton("fa-eraser", "Reset", "Reset everything to the default: the avatar's color on dialogue, and nothing else. Asks first.", () => this.#reset());
@@ -239,6 +245,7 @@ class StyleEditor {
 
         /** @type {import("./dock.js").Dock?} */
         let dock = null;
+        const endProtection = this.#services.themeLayer.protect();
         try {
             const popup = new Popup(this.#createContent(), POPUP_TYPE.TEXT, "", {
                 okButton: "Done", wide: true, large: false, allowVerticalScrolling: true, leftAlign: true,
@@ -254,6 +261,7 @@ class StyleEditor {
             await shown;
         }
         finally {
+            endProtection();
             clearHighlight();
             dock?.destroy();
             this.#compare(false);
@@ -370,7 +378,7 @@ class StyleEditor {
     async #applyPending() {
         // A revision's theme is restored with it, if it recorded one.
         const theme = this.#ai.revision?.theme;
-        const restoresTheme = theme !== undefined && !this.#themesSame(theme, this.#savedTheme);
+        const restoresTheme = theme !== undefined && !themesEqual(theme, this.#savedTheme);
         if (!this.#ai.isPending && !restoresTheme) {
             this.#previewRevision(null);
             return true;
@@ -471,7 +479,7 @@ class StyleEditor {
         const name = getCharacterInfo(this.#stChar).name || this.#stChar.avatarName;
         const text = h("div", {},
             h("p", {}, "All work on ", h("b", {}, name), "'s style will be reset to the default: colors, gradients, animations and effects, of both text and bubbles",
-                this.#savedTheme ? ", and their theme is removed." : "."),
+                this.#savedTheme ? ", and their theme is removed." : (this.#theme ? ", and the theme you're making is discarded." : ".")),
             this.#services.revisions.isAutomatic
                 ? h("p", {}, "It's saved as a revision first, so you can bring it back from the Revisions tab.")
                 : h("p", {}, h("b", {}, "Automatic revisions are off, so this can't be brought back."), " Until you close the editor, Undo changes still goes back to how it was when you opened it."));
@@ -485,6 +493,12 @@ class StyleEditor {
             this.#replace(createDefaultStyle());
             if (this.#savedTheme) {
                 this.#storeTheme(null);
+            }
+            else if (this.#theme) {
+                // Not saved yet, so there's nothing to remove: it stops being made.
+                this.#theme = null;
+                this.#showThemePreview();
+                this.refresh();
             }
         }
     }
@@ -508,8 +522,8 @@ class StyleEditor {
         this.#badge.textContent = isDefault ? "Default" : "Customized";
         this.#badge.classList.toggle("dc-badge-muted", isDefault);
         this.#resetButton.classList.toggle("disabled", isDefault);
-        this.#undoButton.classList.toggle("disabled", stylesEqual(this.#style, this.#initial));
-        this.#compareButton.classList.toggle("displayNone", stylesEqual(this.#style, this.#initial) && this.#themesSame(this.#theme, this.#initialTheme));
+        this.#undoButton.classList.toggle("disabled", stylesEqual(this.#style, this.#initial) && themesEqual(this.#theme, this.#initialTheme));
+        this.#compareButton.classList.toggle("displayNone", stylesEqual(this.#style, this.#initial) && themesEqual(this.#theme, this.#initialTheme));
         this.#previewMessage.classList.toggle("xdc-preview-bubble", this.#style.targets.bubbles);
         this.#refreshAutomaticColors();
         this.#showThemePreview();
@@ -812,32 +826,8 @@ class StyleEditor {
         return this.#stChar.type === CharacterType.CHARACTER;
     }
 
-    /**
-     * @param {import("../theme/schema.js").Theme?} a
-     * @param {import("../theme/schema.js").Theme?} b
-     */
-    #themesSame(a, b) {
-        return a === b || (!!a && !!b && this.#toJson(a) === this.#toJson(b));
-    }
-
-    /**
-     * Themes are replaced, never changed, so each is turned into text once. Refreshing compares them often, and their
-     * CSS can be long.
-     *
-     * @param {import("../theme/schema.js").Theme} theme
-     */
-    #toJson(theme) {
-        let json = this.#jsonOf.get(theme);
-        if (json === undefined) {
-            json = JSON.stringify(theme);
-            this.#jsonOf.set(theme, json);
-        }
-        return json;
-    }
-
-    /** Whether the theme was changed and not saved. */
     #isThemePending() {
-        return !this.#themesSame(this.#theme, this.#savedTheme);
+        return !themesEqual(this.#theme, this.#savedTheme);
     }
 
     /**
@@ -995,18 +985,15 @@ class StyleEditor {
      *
      * @param {string} name
      * @param {boolean} on
+     * @returns {Promise<boolean>} Whether it was done; not if cancelled.
      */
     async #toggleSavedTheme(name, on) {
         const theme = on ? this.#services.store.getSavedTheme(name) : null;
-        if (!await this.#confirmDiscardThemeChanges()) {
-            this.refresh();
-            return;
-        }
-        if ((on && !theme) || !await this.#saveRevision("theme")) {
-            this.refresh();
-            return;
+        if (!await this.#confirmDiscardThemeChanges() || (on && !theme) || !await this.#saveRevision("theme")) {
+            return false;
         }
         this.#storeTheme(theme);
+        return true;
     }
 
     #createSavedThemes() {
@@ -1026,7 +1013,13 @@ class StyleEditor {
                     ? [this.#hint("None yet. Save a copy to keep a theme for later, or to use it for other characters.")]
                     : names.map(name => {
                         const input = h("input", { type: "checkbox", role: "switch" });
-                        input.addEventListener("change", () => this.#toggleSavedTheme(name, input.checked));
+                        input.addEventListener("change", async () => {
+                            const on = input.checked;
+                            // Cancelled: back to how it was, as nothing changed for the switches to notice.
+                            if (!await this.#toggleSavedTheme(name, on)) {
+                                input.checked = !on;
+                            }
+                        });
                         switches.set(name, input);
                         return h("div", { class: "dc-saved-theme" },
                             h("label", { class: "dc-saved-theme-switch", title: `On: “${name}” is this character's theme. Off: their chat uses your global theme.` },
@@ -1038,7 +1031,7 @@ class StyleEditor {
             if (checkedFor.some((value, i) => value !== lastChecked[i])) {
                 lastChecked = checkedFor;
                 for (const [name, input] of switches) {
-                    input.checked = this.#savedTheme !== null && store.isSavedTheme(name, this.#toJson(this.#savedTheme));
+                    input.checked = this.#savedTheme !== null && store.isSavedTheme(name, this.#savedTheme);
                 }
             }
         };

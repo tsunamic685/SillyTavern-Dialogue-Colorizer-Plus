@@ -311,12 +311,20 @@ export function setDeclaration(text, ruleIndex, property, value, { important, nt
     if (existing) {
         return splice(text, existing.valueStart, existing.valueEnd, `${value}${flag(important ?? existing.important)}`);
     }
-    // After the last thing in the body, with a `;` before it if that's missing.
-    const [, contentEnd] = trimRange(text, rule.bodyStart, rule.bodyEnd);
-    const needsSemicolon = contentEnd > rule.bodyStart && text[contentEnd - 1] !== ";";
-    const closingIndent = /\n([ \t]*)$/.exec(text.slice(rule.bodyStart, rule.bodyEnd))?.[1] ?? "";
+    // After the last declaration, with a `;` before it if that's missing. What follows, like comments, stays.
+    const last = rule.declarations.at(-1);
+    const at = last ? last.separatorEnd : rule.bodyStart;
+    const needsSemicolon = !!last && text[last.separatorEnd - 1] !== ";";
     const declaration = `\n${getIndent(text, rule)}${property}: ${value}${flag(!!important)};`;
-    return text.slice(0, contentEnd) + (needsSemicolon ? ";" : "") + declaration + `\n${closingIndent}` + text.slice(rule.bodyEnd);
+    let rest = text.slice(at, rule.bodyEnd);
+    // Only space before the `}`: it goes on a line of its own.
+    if (/^\s*$/.test(rest) && !rest.includes("\n")) {
+        rest = "\n";
+    }
+    else if (/^\s*$/.test(rest)) {
+        rest = `\n${/\n([ \t]*)$/.exec(rest)?.[1] ?? ""}`;
+    }
+    return text.slice(0, at) + (needsSemicolon ? ";" : "") + declaration + rest + text.slice(rule.bodyEnd);
 }
 
 /**
@@ -363,7 +371,7 @@ export function setSelector(text, ruleIndex, selector) {
  */
 export function addRule(text, selector, declarations = []) {
     const body = declarations.map(([property, value]) => `\n    ${property}: ${value};`).join("");
-    const before = text.replace(/\s*$/, "");
+    const before = closeOpenBlocks(text).replace(/\s*$/, "");
     const result = `${before}${before ? "\n\n" : ""}${selector.trim()} {${body}\n}\n`;
     return { text: result, ruleIndex: getRules(parseCss(result)).length - 1 };
 }
@@ -403,8 +411,37 @@ export function addAtRule(text, block) {
         const at = imports.at(-1)?.end ?? 0;
         return `${text.slice(0, at)}${at > 0 ? "\n" : ""}${block.trim()}\n${text.slice(at).replace(/^\n/, "")}`;
     }
-    const before = text.replace(/\s*$/, "");
+    const before = closeOpenBlocks(text).replace(/\s*$/, "");
     return `${before}${before ? "\n\n" : ""}${block.trim()}\n`;
+}
+
+/**
+ * Closes a comment or blocks left open at the end, as browsers do, so what's added after them isn't taken into them.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+export function closeOpenBlocks(text) {
+    let depth = 0;
+    for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        if (char === "/" && text[i + 1] === "*") {
+            if (text.indexOf("*/", i + 2) === -1) {
+                return `${text}*/${"\n}".repeat(depth)}`;
+            }
+            i = skipComment(text, i) - 1;
+        }
+        else if (char === "\"" || char === "'") {
+            i = skipString(text, i) - 1;
+        }
+        else if (char === "{") {
+            depth++;
+        }
+        else if (char === "}" && depth > 0) {
+            depth--;
+        }
+    }
+    return depth > 0 ? `${text.replace(/\s*$/, "")}${"\n}".repeat(depth)}\n` : text;
 }
 
 /** At-rules that hold style rules, which are scoped too. */

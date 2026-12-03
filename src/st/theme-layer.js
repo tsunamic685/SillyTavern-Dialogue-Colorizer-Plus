@@ -1,5 +1,5 @@
-import { scopeCss } from "../theme/css-model.js";
-import { buildThemeCss, fromStTheme } from "../theme/schema.js";
+import { parseCss, scopeCss } from "../theme/css-model.js";
+import { buildThemeCss, fromStTheme, themesEqual } from "../theme/schema.js";
 import { getCharacterInfo } from "./character-info.js";
 import { getCurrentCharacter, isInGroupChat } from "./events.js";
 import { power_user } from "./host.js";
@@ -98,6 +98,36 @@ dialog.dc-editor-popup.dc-editor-popup.dc-editor-popup.dc-docked .popup-body {
     opacity: 0.55 !important;
 }`;
 
+/** @type {Map<string, string?>} */
+const scoped = new Map();
+
+/**
+ * Keeps CSS off the extension's own popups, if that changes nothing else: CSS the parser doesn't fully understand,
+ * like a block that isn't closed, is left as it is.
+ *
+ * @param {string} css
+ * @returns {string?} `null` if it can't be done safely.
+ */
+function scopeSafely(css) {
+    if (!CAN_SCOPE) {
+        return null;
+    }
+    if (!scoped.has(css)) {
+        // Only the last few are kept: the theme's and the global CSS, as they change.
+        if (scoped.size > 4) {
+            scoped.clear();
+        }
+        scoped.set(css, parseCss(css).some(item => item.kind === "junk") ? null : scopeCss(css, `.${PROTECTED_CLASS}`));
+    }
+    return scoped.get(css) ?? null;
+}
+
+/**
+ * @param {Theme?} theme
+ * @returns {string} What dialogue styles depend on: the colors and how messages are shown.
+ */
+const getStyleKey = (theme) => theme ? JSON.stringify([theme.colors, theme.chatStyle, theme.shadowWidth, theme.shadows]) : "";
+
 /** The body classes SillyTavern sets for its settings, by what turns each on. */
 const BODY_CLASSES = /** @type {[string, (theme: Theme) => boolean][]} */ ([
     ["bubblechat", theme => theme.chatStyle === "bubbles"],
@@ -145,8 +175,10 @@ export class ThemeLayer {
     #watched = null;
     #globalObserver = new MutationObserver(() => this.update());
     /** What was shown last: the theme and the global CSS. */
-    /** @type {[Theme?, string]?} */
+    /** @type {[Theme?, string, boolean]?} */
     #shown = null;
+    /** How many editors are open, which CSS is kept off. */
+    #protecting = 0;
     #note;
     /** Under SillyTavern's UI Theme menu, while something else is shown over its theme. */
     #themeNote;
@@ -212,6 +244,25 @@ export class ThemeLayer {
         this.update();
     }
 
+    /**
+     * Keeps the theme's CSS and SillyTavern's Custom CSS off the extension's popups while an editor is open. Otherwise
+     * they apply exactly as written.
+     *
+     * @returns {() => void} Ends it.
+     */
+    protect() {
+        this.#protecting++;
+        this.update();
+        let ended = false;
+        return () => {
+            if (!ended) {
+                ended = true;
+                this.#protecting--;
+                this.update();
+            }
+        };
+    }
+
     /** @returns {boolean} Whether a preview is shown. */
     get isPreviewing() {
         return this.#previews.size > 0;
@@ -245,19 +296,19 @@ export class ThemeLayer {
         this.#describeOverride(theme);
         const element = this.#watchGlobalCss();
         const globalCss = element?.textContent ?? "";
-        // Previews are new objects when they change, and the same one while they don't; comparing is the fallback.
-        const same = (/** @type {Theme?} */ a, /** @type {Theme?} */ b) => a === b || JSON.stringify(a) === JSON.stringify(b);
-        if (this.#shown && this.#shown[1] === globalCss && same(this.#shown[0], theme)) {
+        const protecting = this.#protecting > 0;
+        if (this.#shown && this.#shown[1] === globalCss && this.#shown[2] === protecting && themesEqual(this.#shown[0], theme)) {
             return;
         }
-        const themeChanged = !same(theme, this.#applied);
-        this.#shown = [theme, globalCss];
+        // Dialogue styles are worked out again only when what they depend on changed, not on every edit of the CSS.
+        const styleChanged = getStyleKey(theme) !== getStyleKey(this.#applied);
+        this.#shown = [theme, globalCss, protecting];
         this.#applied = theme;
         this.#style.textContent = theme ? buildThemeCss(theme) : "";
-        this.#css.textContent = !theme ? "" : (CAN_SCOPE ? scopeCss(theme.css, `.${PROTECTED_CLASS}`) : theme.css);
+        this.#css.textContent = !theme ? "" : (protecting && scopeSafely(theme.css)) || theme.css;
         this.#setBodyClasses(theme ?? fromStTheme(power_user));
-        this.#setGlobalCss(element, globalCss, !theme);
-        if (themeChanged) {
+        this.#setGlobalCss(element, globalCss, !theme, protecting);
+        if (styleChanged) {
             notifyThemeChanged();
         }
     }
@@ -309,27 +360,27 @@ export class ThemeLayer {
 
     /**
      * A theme doesn't inherit the global CSS. It's turned off rather than removed, so SillyTavern's Custom CSS and its
-     * setting stay as they are. When it's shown, a copy that leaves the extension's popups alone is shown instead,
-     * where it is, so it's in the same order among the other style sheets.
+     * setting stay as they are. Otherwise it applies as written, except while an editor is open (see {@link protect}).
      *
      * @param {HTMLStyleElement?} element SillyTavern's Custom CSS.
      * @param {string} css Its text.
      * @param {boolean} on
+     * @param {boolean} protecting
      */
-    #setGlobalCss(element, css, on) {
+    #setGlobalCss(element, css, on, protecting) {
         if (!element) {
             this.#global.textContent = "";
             this.#note.hidden = on;
             return;
         }
-        if (CAN_SCOPE) {
-            element.media = "not all";
-            if (element.nextElementSibling !== this.#global) {
-                element.after(this.#global);
-            }
-            this.#global.textContent = on ? scopeCss(css, `.${PROTECTED_CLASS}`) : "";
+        // While an editor is open, a copy that leaves its popups alone is shown instead, where the original is, so
+        // it's in the same order among the other style sheets.
+        const copy = on && protecting ? scopeSafely(css) : null;
+        if (copy !== null && element.nextElementSibling !== this.#global) {
+            element.after(this.#global);
         }
-        else if (on) {
+        this.#global.textContent = copy ?? "";
+        if (on && copy === null) {
             element.removeAttribute("media");
         }
         else {

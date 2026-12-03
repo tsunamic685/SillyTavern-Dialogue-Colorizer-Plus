@@ -30,6 +30,24 @@ function setPreference(value) {
 }
 
 /**
+ * Closes a dialog without SillyTavern's popup noticing. It would open it again as modal right away, after its
+ * closing was cancelled once, like by "Save the theme?".
+ *
+ * @param {HTMLDialogElement} dialog
+ */
+export function closeQuietly(dialog) {
+    const swallow = (/** @type {Event} */ event) => {
+        if (event.target === dialog) {
+            event.stopImmediatePropagation();
+            document.removeEventListener("close", swallow, true);
+        }
+    };
+    // Fired later, so it's caught on its way to the popup.
+    document.addEventListener("close", swallow, true);
+    dialog.close();
+}
+
+/**
  * @typedef {object} Dock
  * @property {HTMLElement} button Moves the editor to a side, and back.
  * @property {() => void} restore Docks it if the last editor was.
@@ -92,18 +110,10 @@ export function createDock(dialog) {
      * @param {boolean} modal
      */
     function reopen(modal) {
-        const swallow = (/** @type {Event} */ event) => {
-            if (event.target === dialog) {
-                event.stopImmediatePropagation();
-                document.removeEventListener("close", swallow, true);
-            }
-        };
-        // Fired later, so it's caught on its way to the popup.
-        document.addEventListener("close", swallow, true);
         if (dialog.matches(":popover-open")) {
             dialog.hidePopover();
         }
-        dialog.close();
+        closeQuietly(dialog);
         if (modal) {
             dialog.removeAttribute("popover");
             dialog.showModal();

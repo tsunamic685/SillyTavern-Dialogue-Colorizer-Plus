@@ -103,10 +103,14 @@ export function sanitizeTheme(raw, base) {
 }
 
 /**
- * @param {Theme} a A sanitized theme.
- * @param {Theme} b A sanitized theme.
+ * Compares the CSS, which can be long, as it is, and only turns the rest into text. Comparing is frequent, like on
+ * every change while a slider is dragged.
+ *
+ * @param {Theme?} a A sanitized theme; `null` is no theme.
+ * @param {Theme?} b A sanitized theme; `null` is no theme.
  */
-export const themesEqual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+export const themesEqual = (a, b) => a === b || (!!a && !!b && a.css === b.css
+    && JSON.stringify({ ...a, css: "" }) === JSON.stringify({ ...b, css: "" }));
 
 /**
  * @param {Record<string, any>} settings SillyTavern's settings (`power_user`) or a theme file.

@@ -1,6 +1,5 @@
 import { PROTECTED_CLASS } from "./theme-layer.js";
 import { toStTheme } from "../theme/schema.js";
-import { power_user, saveSettingsDebounced } from "./host.js";
 
 /** @typedef {import("../theme/schema.js").Theme} Theme */
 
@@ -33,16 +32,15 @@ async function waitFor(isDone, timeout) {
 }
 
 /**
- * Saves a theme as a normal SillyTavern theme, which keeps working without this extension. It goes through
+ * Saves a theme as a normal SillyTavern theme, which keeps working without this extension, and switches to it. It goes through
  * SillyTavern's own import, which saves the file and lists it right away, and never replaces an existing theme.
  * Its own CSS becomes its Custom CSS, which replaces the current one when it's picked, as with any theme.
  *
  * @param {Theme} theme
  * @param {string} name From {@link toThemeName}.
- * @param {{ apply: boolean }} options Whether to switch to it, as if picked in SillyTavern's theme menu.
  * @throws {Error} With a message for the user.
  */
-export async function saveGlobalTheme(theme, name, { apply }) {
+export async function saveGlobalTheme(theme, name) {
     const select = /** @type {HTMLSelectElement?} */ (document.getElementById("themes"));
     const input = /** @type {HTMLInputElement?} */ (document.getElementById("ui_preset_import_file"));
     if (!select || !input) {
@@ -52,7 +50,6 @@ export async function saveGlobalTheme(theme, name, { apply }) {
         throw new Error(`There's already a theme named “${name}”. Choose another name.`);
     }
 
-    const previous = power_user.theme;
     const file = new File([JSON.stringify({ name, ...toStTheme(theme) })], `${name}.json`, { type: "application/json" });
     const transfer = new DataTransfer();
     transfer.items.add(file);
@@ -73,16 +70,9 @@ export async function saveGlobalTheme(theme, name, { apply }) {
         throw new Error("SillyTavern didn't save the theme. Its message says why.");
     }
 
-    if (apply) {
-        select.value = name;
-        select.dispatchEvent(new Event("change"));
-    }
-    else {
-        // Importing makes it the theme of the next reload, without showing it.
-        power_user.theme = previous;
-        select.value = previous;
-        saveSettingsDebounced();
-    }
+    // As if picked in SillyTavern's theme menu.
+    select.value = name;
+    select.dispatchEvent(new Event("change"));
 }
 
 /**

@@ -159,9 +159,9 @@ test("saved themes are matched without copying them, and renames tell the theme 
     const version = store.savedThemesVersion;
     store.setSavedTheme("A", theme);
     assert.ok(store.savedThemesVersion > version);
-    assert.ok(store.isSavedTheme("A", JSON.stringify(sanitizeTheme(theme))));
-    assert.equal(store.isSavedTheme("A", JSON.stringify({ ...theme, blur: 1 })), false);
-    assert.equal(store.isSavedTheme("B", JSON.stringify(theme)), false);
+    assert.ok(store.isSavedTheme("A", sanitizeTheme(theme)));
+    assert.equal(store.isSavedTheme("A", { ...theme, blur: 1 }), false);
+    assert.equal(store.isSavedTheme("B", theme), false);
 
     /** @type {string[]} */
     const told = [];

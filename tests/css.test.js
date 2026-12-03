@@ -126,3 +126,14 @@ test("a theme's CSS can be kept off the extension's popups", () => {
     assert.equal(scopeCss("html body .a, :root .b, .html-c {}", "x"), "@scope (:root) to (x) {\n:scope body .a, :scope .b, .html-c {}\n}\n");
     assert.equal(scopeCss("@import url(a.css);", "x"), "@import url(a.css);\n");
 });
+
+test("adding keeps comments, and never adds into a block that isn't closed", () => {
+    assert.equal(setDeclaration(".mes { color: red; /* note */ }", 0, "opacity", "0.5"), ".mes { color: red;\n    opacity: 0.5; /* note */ }");
+    // An empty rule gets no stray `;`.
+    assert.equal(setDeclaration(addRule("", ".mes").text, 0, "color", "red"), ".mes {\n    color: red;\n}\n");
+    const added = addRule("a { color: red;", ".mes");
+    assert.equal(getRules(parseCss(added.text))[added.ruleIndex]?.selector, ".mes");
+    assert.equal(getRules(parseCss(added.text)).length, 2);
+    const withKeyframes = addAtRule("a { x: y; /* open", "@keyframes k { to { opacity: 0; } }");
+    assert.deepEqual(listKeyframes(parseCss(withKeyframes)), ["k"]);
+});

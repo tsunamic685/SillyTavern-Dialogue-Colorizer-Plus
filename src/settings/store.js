@@ -1,7 +1,7 @@
 import { sanitizeCore } from "./core.js";
 import { migrateV1, V1_SETTINGS_KEY } from "./migrate-v1.js";
 import { createDefaultStyle, isDefaultStyle, sanitizeStyle } from "../style/schema.js";
-import { sanitizeTheme } from "../theme/schema.js";
+import { sanitizeTheme, themesEqual } from "../theme/schema.js";
 
 export const SETTINGS_KEY = "dialogueColorizerPlus";
 const SETTINGS_VERSION = 2;
@@ -229,25 +229,14 @@ export class SettingsStore {
 
     /** Changes whenever a saved theme does. */
     savedThemesVersion = 0;
-    /** @type {WeakMap<object, string>} */
-    #savedJson = new WeakMap();
-
     /**
      * @param {string} name
-     * @param {string} json A theme, as JSON.
-     * @returns {boolean} Whether the saved theme of that name is the same.
+     * @param {import("../theme/schema.js").Theme} theme
+     * @returns {boolean} Whether the saved theme of that name is the same, without copying it.
      */
-    isSavedTheme(name, json) {
+    isSavedTheme(name, theme) {
         const { saved } = this.#root.themes;
-        if (!Object.hasOwn(saved, name)) {
-            return false;
-        }
-        let own = this.#savedJson.get(saved[name]);
-        if (own === undefined) {
-            own = JSON.stringify(saved[name]);
-            this.#savedJson.set(saved[name], own);
-        }
-        return own === json;
+        return Object.hasOwn(saved, name) && themesEqual(saved[name], theme);
     }
 
     /** @returns {string[]} The names of the saved themes, sorted. */
