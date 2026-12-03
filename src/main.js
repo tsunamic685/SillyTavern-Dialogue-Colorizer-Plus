@@ -1,6 +1,7 @@
 import { AI_PARTS, AI_STRENGTHS } from "./ai/parts.js";
 import { describeModel, listModels, prepareRequest, sendRequest } from "./ai/request.js";
 import { RevisionStore } from "./settings/revisions.js";
+import { ThemeStore } from "./settings/themes.js";
 import { SettingsStore } from "./settings/store.js";
 import { registerSlashCommands } from "./slash-commands.js";
 import {
@@ -28,7 +29,8 @@ const store = new SettingsStore(extension_settings, saveSettingsDebounced);
 const revisions = new RevisionStore(userFiles, () => store.core.revisions.keep);
 const fontLoader = new FontLoader(() => store.core.fonts.google);
 const styleSheets = new StyleSheets(store, fontLoader);
-const themeLayer = new ThemeLayer(store);
+const themes = new ThemeStore(userFiles, store, error => notify(`A theme couldn't be saved: ${error?.message ?? error}`, "error"));
+const themeLayer = new ThemeLayer(store, themes);
 
 /**
  * @param {string} message
@@ -49,7 +51,7 @@ function prepareAiRequest(stChar, { style, request, image = null }, settings = {
 
 /** @param {STCharacter} stChar */
 function openEditor(stChar) {
-    openStyleEditor(stChar, { store, revisions, styleSheets, fontLoader, themeLayer, prepareAiRequest, notify }).catch(error => {
+    openStyleEditor(stChar, { store, revisions, themes, styleSheets, fontLoader, themeLayer, prepareAiRequest, notify }).catch(error => {
         console.error("[XDC] The editor failed.", error);
         notify(`The editor couldn't be opened: ${error?.message ?? error}`, "error");
     });
@@ -271,6 +273,7 @@ function registerEvents() {
     /** @param {Parameters<SettingsStore["moveStyle"]>} args */
     const move = (...args) => {
         store.moveStyle(...args);
+        themes.move(...args);
         revisions.move(...args).catch(error => {
             console.error("[XDC] The revisions couldn't be moved.", error);
             notify(`The revisions of ${args[1]} couldn't be ${args[2] === null ? "deleted" : "moved"}: ${error?.message ?? error}`, "error");
@@ -297,6 +300,11 @@ function registerEvents() {
     eventSource.once(event_types.APP_READY, () => {
         styleSheets.schedule(undefined, 0);
         themeLayer.update();
+        // Characters' themes are in files; the current chat's is shown when they're read.
+        themes.load().catch(error => {
+            console.error("[XDC] The themes couldn't be read.", error);
+            notify(`The characters' themes couldn't be read: ${error?.message ?? error}`, "error");
+        }).finally(() => themeLayer.update());
         if (store.migratedCount > 0) {
             notify(`Copied the settings of ${store.migratedCount} customized character(s)/persona(s). Each one now has its own style, opened with the palette button on its card.`, "info");
         }

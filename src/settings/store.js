@@ -1,7 +1,6 @@
 import { sanitizeCore } from "./core.js";
 import { migrateV1, V1_SETTINGS_KEY } from "./migrate-v1.js";
 import { createDefaultStyle, isDefaultStyle, sanitizeStyle } from "../style/schema.js";
-import { sanitizeTheme, themesEqual } from "../theme/schema.js";
 
 export const SETTINGS_KEY = "dialogueColorizerPlus";
 const SETTINGS_VERSION = 2;
@@ -13,18 +12,16 @@ const SETTINGS_VERSION = 2;
  * @typedef {{ character: CharacterRef, origin: any }} StyleChange
  */
 
-/** Settings are sent whole on every change, so saved themes are limited. */
-export const MAX_SAVED_THEMES = 50;
-
 /**
- * @param {any} name
- * @returns {string} Trimmed and shortened; empty if it isn't a usable name.
+ * @param {any} raw
+ * @returns {Record<string, any>} Hashes of themes in files, or themes of older versions, which are moved to files.
  */
-export function toSavedThemeName(name) {
-    return typeof name === "string" ? name.replace(/\s+/g, " ").trim().slice(0, 80) : "";
+function loadThemeIndex(raw) {
+    return Object.fromEntries(Object.entries(raw !== null && typeof raw === "object" ? raw : {})
+        .filter(([, value]) => typeof value === "string" || (value !== null && typeof value === "object")));
 }
 
-/** Holds the core settings, everyone's styles and themes, and the saved themes. */
+/** Holds the core settings, everyone's styles, and the index of the themes, which are in files of their own. */
 export class SettingsStore {
     #root;
     #save;
@@ -32,8 +29,6 @@ export class SettingsStore {
     #listeners = new Set();
     /** @type {Set<() => void>} */
     #coreListeners = new Set();
-    /** @type {Set<(character: CharacterRef) => void>} */
-    #themeListeners = new Set();
 
     /** How many styles were copied from version 1 by this instance. */
     migratedCount = 0;
@@ -56,16 +51,11 @@ export class SettingsStore {
             version: SETTINGS_VERSION,
             core: sanitizeCore(saved.core),
             styles: { character: loadStyles(saved.styles?.character), persona: loadStyles(saved.styles?.persona) },
+            // Which themes there are, by a hash of what's in their files. Older versions kept the themes here.
             // Personas have no themes.
             themes: {
-                character: Object.fromEntries(Object.entries(saved.themes?.character ?? {})
-                    .filter(([, theme]) => theme !== null && typeof theme === "object")
-                    .map(([avatarName, theme]) => [avatarName, sanitizeTheme(theme)])),
-                // Themes kept for later, by name, from the Theme tab. Not SillyTavern's UI themes.
-                saved: Object.fromEntries(Object.entries(saved.themes?.saved ?? {})
-                    .filter(([name, theme]) => toSavedThemeName(name) === name && theme !== null && typeof theme === "object")
-                    .slice(0, MAX_SAVED_THEMES)
-                    .map(([name, theme]) => [name, sanitizeTheme(theme)])),
+                character: loadThemeIndex(saved.themes?.character),
+                saved: loadThemeIndex(saved.themes?.saved),
             },
         };
         allSettings[SETTINGS_KEY] = this.#root;
@@ -146,7 +136,8 @@ export class SettingsStore {
     }
 
     /**
-     * Keeps styles with their characters when avatar files are renamed, duplicated or deleted.
+     * Keeps styles with their characters when avatar files are renamed, duplicated or deleted. Themes and revisions
+     * have their own stores.
      *
      * @param {string} type
      * @param {string} from
@@ -157,135 +148,30 @@ export class SettingsStore {
         if (from === to) {
             return;
         }
-        let moved = false;
-        let themeMoved = false;
-        // Themes go along with styles.
-        for (const records of [this.#stylesOf(type), this.#themesOf(type)]) {
-            if (!records || !Object.hasOwn(records, from)) {
-                continue;
-            }
-            themeMoved ||= records === this.#themesOf(type);
-            if (to !== null) {
-                records[to] = structuredClone(records[from]);
-            }
-            if (!keep) {
-                delete records[from];
-            }
-            moved = true;
-        }
-        if (moved) {
-            this.#save();
-        }
-        if (themeMoved) {
-            // The open chat may be the renamed character's, which shows its theme by its new name.
-            const names = [...(keep ? [] : [from]), ...(to !== null ? [to] : [])];
-            for (const avatarName of names) {
-                const character = { type, avatarName, uid: `${type}|${avatarName}` };
-                for (const listener of [...this.#themeListeners]) {
-                    listener(character);
-                }
-            }
-        }
-    }
-
-    /**
-     * @param {CharacterRef} character
-     * @returns {import("../theme/schema.js").Theme?} A copy; `null` if the character has no theme.
-     */
-    getTheme(character) {
-        const themes = this.#themesOf(character.type);
-        return themes && Object.hasOwn(themes, character.avatarName) ? structuredClone(themes[character.avatarName]) : null;
-    }
-
-    /**
-     * @param {CharacterRef} character
-     * @param {any} theme `null` removes it.
-     */
-    setTheme(character, theme) {
-        const themes = this.#themesOf(character.type);
-        if (!themes) {
+        const styles = this.#stylesOf(type);
+        if (!Object.hasOwn(styles, from)) {
             return;
         }
-        if (theme) {
-            themes[character.avatarName] = sanitizeTheme(theme);
+        if (to !== null) {
+            styles[to] = structuredClone(styles[from]);
         }
-        else {
-            delete themes[character.avatarName];
+        if (!keep) {
+            delete styles[from];
         }
         this.#save();
-        for (const listener of [...this.#themeListeners]) {
-            listener(character);
-        }
     }
 
     /**
-     * @param {(character: CharacterRef) => void} listener
-     * @returns {() => void} Stops listening.
-     */
-    onThemeChanged(listener) {
-        this.#themeListeners.add(listener);
-        return () => this.#themeListeners.delete(listener);
-    }
-
-    /** Changes whenever a saved theme does. */
-    savedThemesVersion = 0;
-    /**
-     * @param {string} name
-     * @param {import("../theme/schema.js").Theme} theme
-     * @returns {boolean} Whether the saved theme of that name is the same, without copying it.
-     */
-    isSavedTheme(name, theme) {
-        const { saved } = this.#root.themes;
-        return Object.hasOwn(saved, name) && themesEqual(saved[name], theme);
-    }
-
-    /** @returns {string[]} The names of the saved themes, sorted. */
-    listSavedThemes() {
-        return Object.keys(this.#root.themes.saved).sort((a, b) => a.localeCompare(b));
-    }
-
-    /**
-     * @param {string} name
-     * @returns {import("../theme/schema.js").Theme?} A copy.
-     */
-    getSavedTheme(name) {
-        const { saved } = this.#root.themes;
-        return Object.hasOwn(saved, name) ? structuredClone(saved[name]) : null;
-    }
-
-    /**
-     * Keeps a theme for later, replacing one with the same name.
+     * The index of the themes, changed by the {@link import("./themes.js").ThemeStore}. Call {@link save} after changing it.
      *
-     * @param {string} name
-     * @param {any} theme `null` deletes it.
-     * @returns {boolean} Whether it was done; there's room for {@link MAX_SAVED_THEMES}.
+     * @returns {{ character: Record<string, any>, saved: Record<string, any> }}
      */
-    setSavedTheme(name, theme) {
-        const { saved } = this.#root.themes;
-        const key = toSavedThemeName(name);
-        if (!key) {
-            return false;
-        }
-        if (!theme) {
-            delete saved[key];
-        }
-        else if (Object.hasOwn(saved, key) || Object.keys(saved).length < MAX_SAVED_THEMES) {
-            saved[key] = sanitizeTheme(theme);
-        }
-        else {
-            return false;
-        }
-        this.savedThemesVersion++;
-        this.#save();
-        return true;
+    get themeIndex() {
+        return this.#root.themes;
     }
 
-    /**
-     * @param {string} type
-     * @returns {Record<string, import("../theme/schema.js").Theme>?} `null` for those who can't have themes.
-     */
-    #themesOf(type) {
-        return type === "character" ? this.#root.themes.character : null;
+    save() {
+        this.#save();
     }
 
     /** @returns {{ type: string, avatarName: string }[]} Everyone with a style of their own. */

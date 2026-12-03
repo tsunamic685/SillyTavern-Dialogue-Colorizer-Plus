@@ -33,7 +33,7 @@ import { createImageInput } from "./image-input.js";
 import { createRevisionList } from "./revision-list.js";
 import { createThemeControls } from "./theme-controls.js";
 import { exportThemeFile } from "../st/global-themes.js";
-import { MAX_SAVED_THEMES, toSavedThemeName } from "../settings/store.js";
+import { MAX_SAVED_THEMES, toSavedThemeName } from "../settings/themes.js";
 import { getCurrentCharacter } from "../st/events.js";
 import { fromStTheme, sanitizeTheme, themesEqual } from "../theme/schema.js";
 
@@ -50,6 +50,7 @@ const OTHER_TEXT_NOTICE_CONTRAST = 3;
  *
  * @typedef {object} EditorServices
  * @property {import("../settings/store.js").SettingsStore} store
+ * @property {import("../settings/themes.js").ThemeStore} themes
  * @property {import("../settings/revisions.js").RevisionStore} revisions
  * @property {import("../st/stylesheets.js").StyleSheets} styleSheets
  * @property {import("../st/font-loader.js").FontLoader} fontLoader
@@ -163,7 +164,7 @@ class StyleEditor {
         this.#style = services.store.getStyle(stChar);
         this.#initial = structuredClone(this.#style);
         this.#ai = new AiSession(this.#style);
-        this.#savedTheme = services.store.getTheme(stChar);
+        this.#savedTheme = services.themes.getTheme(stChar);
         this.#initialTheme = structuredClone(this.#savedTheme);
         this.#initialPageTheme = services.themeLayer.getChatTheme();
         this.#theme = structuredClone(this.#savedTheme);
@@ -852,7 +853,8 @@ class StyleEditor {
      * @param {import("../theme/schema.js").Theme?} theme
      */
     #storeTheme(theme) {
-        this.#services.store.setTheme(this.#stChar, theme);
+        // Shown at once; the file is written meanwhile, and a failure is reported.
+        this.#services.themes.setTheme(this.#stChar, theme);
         this.#savedTheme = structuredClone(theme);
         this.#theme = structuredClone(theme);
         this.#showThemePreview();
@@ -912,7 +914,7 @@ class StyleEditor {
 
     /** Asks for a name, and keeps the edited theme under it. */
     async #saveThemeCopy() {
-        const { store, notify } = this.#services;
+        const { themes, notify } = this.#services;
         const theme = this.#theme;
         if (!theme) {
             return;
@@ -923,7 +925,7 @@ class StyleEditor {
         if (!name) {
             return;
         }
-        if (store.getSavedTheme(name)) {
+        if (themes.listSavedThemes().includes(name)) {
             const popup = new Popup(h("div", {}, h("h3", {}, "Replace it?"), h("p", {}, "There's already a saved theme called ", h("b", {}, name), ".")), POPUP_TYPE.CONFIRM, "", {
                 okButton: "Replace", cancelButton: "Cancel", defaultResult: POPUP_RESULT.CANCELLED,
             });
@@ -932,11 +934,16 @@ class StyleEditor {
                 return;
             }
         }
-        if (store.setSavedTheme(name, theme)) {
-            notify(`Saved a copy as “${name}”.`, "success");
+        try {
+            if (await themes.setSavedTheme(name, theme)) {
+                notify(`Saved a copy as “${name}”.`, "success");
+            }
+            else {
+                notify(`There's room for ${MAX_SAVED_THEMES} saved themes. Delete one first.`, "error");
+            }
         }
-        else {
-            notify(`There's room for ${MAX_SAVED_THEMES} saved themes. Delete one first.`, "error");
+        catch {
+            // Reported by the store.
         }
         this.refresh();
     }
@@ -948,7 +955,7 @@ class StyleEditor {
         });
         popup.dlg.classList.add("dc-reset-popup", PROTECTED_CLASS);
         if (await popup.show() === POPUP_RESULT.AFFIRMATIVE) {
-            this.#services.store.setSavedTheme(name, null);
+            await this.#services.themes.setSavedTheme(name, null).catch(() => { });
             this.refresh();
         }
     }
@@ -973,7 +980,16 @@ class StyleEditor {
      * @returns {Promise<boolean>} Whether it was done; not if cancelled.
      */
     async #toggleSavedTheme(name, on) {
-        const theme = on ? this.#services.store.getSavedTheme(name) : null;
+        let theme = null;
+        if (on) {
+            try {
+                theme = await this.#services.themes.getSavedTheme(name);
+            }
+            catch (error) {
+                this.#services.notify(`“${name}” couldn't be read: ${error?.message ?? error}`, "error");
+                return false;
+            }
+        }
         if (!await this.#confirmDiscardThemeChanges() || (on && !theme) || !await this.#saveRevision("theme")) {
             return false;
         }
@@ -982,7 +998,7 @@ class StyleEditor {
     }
 
     #createSavedThemes() {
-        const { store } = this.#services;
+        const { themes: store } = this.#services;
         const list = h("div", { class: "dc-saved-themes" });
         /** The switch of each saved theme, rebuilt only when the names change. @type {Map<string, HTMLInputElement>} */
         let switches = new Map();

@@ -178,6 +178,7 @@ function collectFontRules(element) {
  */
 export class ThemeLayer {
     #store;
+    #themes;
     #style = document.createElement("style");
     /** The theme's own CSS, in a sheet of its own so its `@import` lines come first. */
     #css = document.createElement("style");
@@ -206,9 +207,13 @@ export class ThemeLayer {
     /** Shown while comparing, over anything else; `null` shows the global theme. @type {{ theme: Theme? }?} */
     #compare = null;
 
-    /** @param {SettingsStore} store */
-    constructor(store) {
+    /**
+     * @param {SettingsStore} store
+     * @param {import("../settings/themes.js").ThemeStore} themes
+     */
+    constructor(store, themes) {
         this.#store = store;
+        this.#themes = themes;
         this.#style.id = "xdc-theme-layer";
         this.#css.id = "xdc-theme-css";
         this.#fonts.id = "xdc-theme-fonts";
@@ -237,7 +242,7 @@ export class ThemeLayer {
                 this.#setBodyClasses(this.#applied);
             }
         }).observe(document.body, { attributeFilter: ["class"] });
-        store.onThemeChanged(() => this.update());
+        themes.onThemeChanged(() => this.update());
         store.onCoreChanged(() => this.update());
     }
 
@@ -299,7 +304,7 @@ export class ThemeLayer {
             return null;
         }
         const character = getCurrentCharacter();
-        return character ? this.#store.getTheme(character) : null;
+        return character ? this.#themes.getTheme(character) : null;
     }
 
     /** Shows the right theme, like after the chat changed. */

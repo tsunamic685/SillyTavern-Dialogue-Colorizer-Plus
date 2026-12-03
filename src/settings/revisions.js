@@ -47,7 +47,7 @@ export const REVISION_CAUSES = /** @type {Record<string, string>} */ ({
  * @param {string} text
  * @param {number} seed
  */
-function hash(text, seed) {
+export function hash(text, seed) {
     // cyrb53. Not `crypto.subtle`, which is missing when SillyTavern is opened from another device without HTTPS.
     let a = 0xdeadbeef ^ seed;
     let b = 0x41c6ce57 ^ seed;
