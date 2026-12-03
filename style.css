@@ -274,6 +274,13 @@ div.dc-group,
     resize: vertical;
 }
 
+/* SillyTavern uses the italics color for placeholders, which some themes make brighter than the text itself. */
+.dc-editor-popup :is(textarea, input)::placeholder {
+    color: var(--SmartThemeBodyColor) !important;
+    opacity: 0.5;
+    font-style: italic;
+}
+
 .dc-prompt-area.text_pole {
     margin: 0;
     resize: vertical;
@@ -657,6 +664,19 @@ div.dc-group,
 .dc-editor-popup {
     width: min(720px, 96vw) !important;
     aspect-ratio: auto !important;
+}
+
+/* Another popup over the editor would blur it again. Firefox draws a blur over a blur differently whenever anything
+   under it changes, like an animation or a blinking cursor, so the whole backdrop flickers. Instead the editor is hidden
+   meanwhile and its backdrop is the only blur, which looks the same. Opacity, as hiding it would hide its backdrop too. */
+.dc-editor-popup[open]:has(~ .popup[open]) {
+    opacity: 0;
+}
+
+.dc-editor-popup[open] ~ .popup[open]::backdrop {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background-color: transparent;
 }
 
 .dc-editor {
