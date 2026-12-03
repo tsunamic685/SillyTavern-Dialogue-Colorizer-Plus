@@ -148,7 +148,8 @@ export function createExample(parts, color) {
         reason: "Warm and gentle.",
         ...(parts.includes("colors") ? { color: { source: "custom", custom: color } } : {}),
         ...(parts.includes("gradient") ? { gradient: { text: true, stops: [DIALOGUE_COLOR_STOP, color] } } : {}),
-        ...(parts.includes("animation") ? { animations: [{ type: "pulse", speed: 5 }] } : {}),
+        // Empty, as small models would add the example animation to every style.
+        ...(parts.includes("animation") ? { animations: [] } : {}),
         ...(parts.includes("effects") ? { effects: [{ type: "glow", size: 3 }] } : {}),
         ...(parts.includes("font") && parts.length === 1 ? { font: { source: "none" } } : {}),
         ...(parts.includes("bubbles") ? { bubbles: { show: true } } : {}),

@@ -165,7 +165,8 @@ test("examples and replies of small models are understood", () => {
             assert.ok(buildPrompt(promptOptions({ level: "small", parts })).prompt.includes("ice blue #88ccff"));
         }
         catch (error) {
-            assert.deepEqual(parts, ["font"]);
+            // Examples of only these parts change nothing.
+            assert.ok(["font", "animation"].includes(parts.join()), parts.join());
         }
     }
     const { style } = parse({ bubbles: { show: true, color: { source: "custom", custom: "#203040" } } });
